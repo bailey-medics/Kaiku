@@ -17,6 +17,7 @@ shared has no screenshot at all.
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 from collections.abc import Callable, Sequence
@@ -42,6 +43,71 @@ class PublishError(Exception):
 
 def _run(command: Sequence[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(command, capture_output=True, text=True, check=False)
+
+
+def gh_runner(token: str, gh: str = "gh") -> Runner:
+    """A runner whose gh calls run `gh` with this token, or its own sign-in when it is empty.
+
+    gh takes GH_TOKEN before anything else, so the token wins over any other
+    token set on the machine. A wrapper script in front of gh can still
+    replace it, so `gh` may name the real gh instead, and check_gh_token
+    proves which token gh really uses.
+    """
+
+    def real(command: Sequence[str]) -> list[str]:
+        if command and command[0] == "gh":
+            return [gh, *command[1:]]
+
+        return list(command)
+
+    if not token:
+
+        def run_signed_in(command: Sequence[str]) -> subprocess.CompletedProcess[str]:
+            return _run(real(command))
+
+        return run_signed_in
+
+    env = {**os.environ, "GH_TOKEN": token}
+
+    def run(command: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(real(command), capture_output=True, text=True, check=False, env=env)
+
+    return run
+
+
+def check_gh_token(run: Runner, token: str, gh: str) -> None:
+    """Raise PublishError unless gh, run this way, really uses this token.
+
+    `gh auth token` prints the token gh would send. A wrapper that swaps
+    GH_TOKEN for a token of its own would open issues as somebody else, or
+    be refused by GitHub with an error that never names the wrapper. With no
+    token there is nothing to check: gh uses its own sign-in. The message
+    never shows either token.
+    """
+    if not token:
+        return
+
+    try:
+        shown = run(["gh", "auth", "token"])
+    except OSError as error:
+        raise PublishError(
+            f"{gh} cannot be run ({error.strerror}). Set KAIKU_GH to the gh to use."
+        ) from None
+
+    if shown.returncode != 0 or shown.stdout.strip() != token:
+        raise PublishError(
+            f"{gh} does not use KAIKU_GITHUB_TOKEN: something in front of it, such as "
+            "a wrapper script, replaces GH_TOKEN. Set KAIKU_GH to the real gh, "
+            "such as /usr/bin/gh, and check with `kaiku gh-check`."
+        )
+
+
+def checked_gh_runner(token: str, gh: str) -> Runner:
+    """A gh runner with this token, once check_gh_token has proved gh uses it."""
+    run = gh_runner(token, gh)
+    check_gh_token(run, token, gh)
+
+    return run
 
 
 def spoken_at(meeting: Meeting, at: float) -> datetime:

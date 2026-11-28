@@ -13,7 +13,7 @@ from kaiku.detect.check import TEXT_FIELDS
 from kaiku.joiner.store import MeetingStore
 from kaiku.live.listener import Listener
 from kaiku.meeting import Meeting
-from kaiku.publish import publish
+from kaiku.publish import Runner, publish
 from kaiku.settings import DEFAULTS, Mode, Settings
 from kaiku.sheet import COLUMNS, Sheet
 from kaiku.transcribe.whisper import Transcript, Word, save_transcript
@@ -24,6 +24,8 @@ from tests.test_sheet import FakeWorksheet
 def clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in DEFAULTS:
         monkeypatch.delenv(name, raising=False)
+    # Set, so the token in the repository's own .env is never read here.
+    monkeypatch.setenv("KAIKU_GITHUB_TOKEN", "")
 
 
 def test_process_says_what_it_found(
@@ -194,7 +196,9 @@ def test_the_final_pass_after_a_live_meeting_updates_rather_than_reopens(
         calls.append(list(command))
         return subprocess.CompletedProcess(command, 0, "Old body\n", "")
 
-    def fake_publish(meeting: Meeting, repo: str, *, dry_run: bool) -> list[str]:
+    def fake_publish(
+        meeting: Meeting, repo: str, *, dry_run: bool, run: Runner | None = None
+    ) -> list[str]:
         return publish(meeting, repo, dry_run=dry_run, run=gh)
 
     monkeypatch.setattr("kaiku.cli.transcribe_meeting", fake_transcribe)
@@ -279,7 +283,9 @@ def test_a_business_meeting_hands_over_issues_then_actions_and_fills_the_sheet(
     worksheet = FakeWorksheet([list(COLUMNS), ["1", "Send the contract", "Ana", "", "Open"]])
     opened: list[str] = []
 
-    def fake_publish(meeting: Meeting, repo: str, *, dry_run: bool) -> list[str]:
+    def fake_publish(
+        meeting: Meeting, repo: str, *, dry_run: bool, run: Runner | None = None
+    ) -> list[str]:
         opened.append(meeting.folder.name)
         return []
 
@@ -334,3 +340,58 @@ def test_join_records_a_business_meeting_in_the_same_room(
 def test_join_refuses_an_unknown_purpose() -> None:
     with pytest.raises(SystemExit):
         main(["join", "--purpose", "party"])
+
+
+def a_gh(folder: Path, prints: str) -> str:
+    """A stand-in gh whose `gh auth token` prints this."""
+    script = folder / "fake-gh"
+    script.write_text(f'#!/usr/bin/env bash\nprintf "%s\\n" "{prints}"\n', encoding="utf-8")
+    script.chmod(0o755)
+
+    return str(script)
+
+
+def test_process_stops_before_transcribing_when_gh_swaps_the_token(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def never(meeting: Meeting, settings: Settings, *, fresh: bool) -> list[Transcript]:
+        raise AssertionError("transcribed")
+
+    monkeypatch.setattr("kaiku.cli.transcribe_meeting", never)
+    monkeypatch.setenv("KAIKU_GITHUB_TOKEN", "made-up-token")
+    monkeypatch.setenv("KAIKU_GH", a_gh(tmp_path, "the-wrappers-token"))
+    (tmp_path / "ana.webm").write_bytes(b"audio")
+    (tmp_path / "meeting.json").write_text(
+        json.dumps(
+            {
+                "date": "2026-12-04",
+                "participants": [
+                    {"name": "Ana", "audio": "ana.webm", "started_at": "2026-12-04T14:00:03Z"}
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert main(["process", str(tmp_path)]) == 1
+    err = capsys.readouterr().err
+    assert "does not use KAIKU_GITHUB_TOKEN" in err
+    assert "made-up-token" not in err
+
+
+def test_gh_check_passes_a_gh_that_uses_the_token(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gh = a_gh(tmp_path, "$GH_TOKEN")
+    monkeypatch.setenv("KAIKU_GITHUB_TOKEN", "made-up-token")
+    monkeypatch.setenv("KAIKU_GH", gh)
+
+    assert main(["gh-check"]) == 0
+    assert capsys.readouterr().out == f"{gh} uses KAIKU_GITHUB_TOKEN.\n"
+
+
+def test_gh_check_with_no_token_says_gh_uses_its_own_sign_in(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["gh-check"]) == 0
+    assert "uses its own sign-in" in capsys.readouterr().out

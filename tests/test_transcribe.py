@@ -35,7 +35,13 @@ class FakeModel:
     calls: list[dict[str, object]] = field(default_factory=list)
 
     def transcribe(
-        self, audio: str, *, beam_size: int, initial_prompt: str, word_timestamps: bool
+        self,
+        audio: str,
+        *,
+        beam_size: int,
+        initial_prompt: str,
+        word_timestamps: bool,
+        vad_filter: bool,
     ) -> tuple[Iterable[WhisperSegment], object]:
         self.calls.append(
             {
@@ -43,6 +49,7 @@ class FakeModel:
                 "beam_size": beam_size,
                 "initial_prompt": initial_prompt,
                 "word_timestamps": word_timestamps,
+                "vad_filter": vad_filter,
             }
         )
 
@@ -124,6 +131,7 @@ def test_whisper_is_told_to_expect_the_trigger_with_the_settings(tmp_path: Path)
     assert "Kaiku" in INITIAL_PROMPT
     assert model.calls[0]["beam_size"] == 3
     assert model.calls[0]["word_timestamps"] is True
+    assert model.calls[0]["vad_filter"] is True
 
 
 def test_transcripts_are_saved_as_json_named_after_the_speaker(tmp_path: Path) -> None:

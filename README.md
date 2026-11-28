@@ -21,7 +21,16 @@ cp .env.example .env
 
 Fill in `.env`. `KAIKU_ROOM_LINK` is only needed for the bot that joins
 the call. ffmpeg must be installed (`sudo apt install ffmpeg`), and `gh`
-must be signed in with permission to open issues on Turva.
+must be able to open issues on Turva. Put a token in `KAIKU_GITHUB_TOKEN`:
+a fine-grained token owned by turva-uk, with Issues read and write on
+Turva. Kaiku passes it to `gh`, so it wins over any other token on the
+machine. Left empty, `gh` uses its own sign-in.
+
+A wrapper script in front of `gh` can throw that token away and use one of
+its own. Kaiku checks for this before it opens any issue, and stops if `gh`
+is not using its token. Set `KAIKU_GH` to the real `gh`, such as
+`/usr/bin/gh`, to get past such a wrapper. Run `uv run kaiku gh-check` to
+see which token `gh` will use. It never prints the token.
 
 ## Record a meeting by hand
 

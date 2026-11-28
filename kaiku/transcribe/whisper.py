@@ -55,6 +55,7 @@ class WhisperModel(Protocol):
         beam_size: int,
         initial_prompt: str,
         word_timestamps: bool,
+        vad_filter: bool,
     ) -> tuple[Iterable[WhisperSegment], object]: ...
 
 
@@ -83,11 +84,16 @@ def transcript_path(meeting: Meeting, participant: Participant) -> Path:
 def transcribe_audio(
     model: WhisperModel, settings: Settings, audio: Path, speaker: str
 ) -> Transcript:
+    # Without the VAD (voice activity detection) filter, Whisper can skip
+    # whole seconds of speech in a long file, "Kaiku issue" included. The
+    # filter cuts out the silence first, and the word times still count from
+    # the start of the file.
     segments, _info = model.transcribe(
         str(audio),
         beam_size=settings.whisper_beam_size,
         initial_prompt=INITIAL_PROMPT,
         word_timestamps=True,
+        vad_filter=True,
     )
 
     words: list[Word] = []

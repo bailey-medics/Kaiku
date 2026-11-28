@@ -11,7 +11,15 @@ import pytest
 
 from kaiku.detect.check import TEXT_FIELDS
 from kaiku.meeting import Meeting, Participant, Screen
-from kaiku.publish import LABEL, PublishError, publish, render_body
+from kaiku.publish import (
+    LABEL,
+    PublishError,
+    check_gh_token,
+    checked_gh_runner,
+    gh_runner,
+    publish,
+    render_body,
+)
 
 START = datetime(2026, 12, 4, 14, 0, 0, tzinfo=UTC)
 
@@ -275,3 +283,101 @@ def test_a_failed_edit_is_reported(tmp_path: Path) -> None:
 
     with pytest.raises(PublishError, match="issue 42: gh issue edit failed: HTTP 404"):
         publish(the_meeting, "example/turva", dry_run=False, run=FailingEdit())
+
+
+def test_the_token_reaches_gh_as_gh_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, str] = {}
+
+    def fake_run(command: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        seen.update(kwargs["env"])
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setenv("GH_TOKEN", "the-other-token")
+    monkeypatch.setattr("kaiku.publish.subprocess.run", fake_run)
+
+    gh_runner("made-up-token")(["gh", "issue", "list"])
+
+    assert seen["GH_TOKEN"] == "made-up-token"
+
+
+def test_without_a_token_gh_keeps_its_own_sign_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[dict[str, Any]] = []
+
+    def fake_run(command: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        seen.append(kwargs)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr("kaiku.publish.subprocess.run", fake_run)
+
+    gh_runner("")(["gh", "issue", "list"])
+
+    assert "env" not in seen[0]
+
+
+def test_a_refused_issue_does_not_show_the_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fake_run(command: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(command, 1, "", "HTTP 403")
+
+    monkeypatch.setattr("kaiku.publish.subprocess.run", fake_run)
+
+    with pytest.raises(PublishError) as raised:
+        publish(meeting(tmp_path), "example/turva", dry_run=False, run=gh_runner("made-up-token"))
+
+    assert "made-up-token" not in str(raised.value)
+
+
+def fake_gh(folder: Path, prints: str) -> Path:
+    """A stand-in for gh whose `gh auth token` prints this, as a wrapper or the real gh would."""
+    script = folder / "gh"
+    script.write_text(f'#!/usr/bin/env bash\nprintf "%s\\n" "{prints}"\n', encoding="utf-8")
+    script.chmod(0o755)
+
+    return script
+
+
+def test_gh_calls_go_to_the_gh_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    commands: list[list[str]] = []
+
+    def fake_run(command: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        commands.append(list(command))
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr("kaiku.publish.subprocess.run", fake_run)
+
+    gh_runner("made-up-token", "/opt/real/gh")(["gh", "issue", "list"])
+    gh_runner("", "/opt/real/gh")(["gh", "issue", "list"])
+
+    assert commands == [["/opt/real/gh", "issue", "list"]] * 2
+
+
+def test_a_gh_that_uses_the_token_passes_the_check(tmp_path: Path) -> None:
+    gh = str(fake_gh(tmp_path, "$GH_TOKEN"))
+
+    checked_gh_runner("made-up-token", gh)
+
+
+def test_a_gh_that_swaps_the_token_is_refused_without_showing_either(tmp_path: Path) -> None:
+    gh = str(fake_gh(tmp_path, "the-wrappers-token"))
+
+    with pytest.raises(PublishError, match="does not use KAIKU_GITHUB_TOKEN") as raised:
+        checked_gh_runner("made-up-token", gh)
+
+    assert "made-up-token" not in str(raised.value)
+    assert "the-wrappers-token" not in str(raised.value)
+    assert "KAIKU_GH" in str(raised.value)
+
+
+def test_a_gh_that_cannot_be_run_is_named(tmp_path: Path) -> None:
+    gh = str(tmp_path / "no-such-gh")
+
+    with pytest.raises(PublishError, match="no-such-gh cannot be run"):
+        checked_gh_runner("made-up-token", gh)
+
+
+def test_without_a_token_gh_is_not_asked_for_one() -> None:
+    def never(command: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        raise AssertionError("gh was run")
+
+    check_gh_token(never, "", "gh")

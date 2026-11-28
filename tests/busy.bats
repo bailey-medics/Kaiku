@@ -33,3 +33,12 @@ setup() {
     [ "${status}" -eq 0 ]
     [ -z "${output}" ]
 }
+
+@test "ready writes the time a clear finished, apart from the busy flag" {
+    run bash -c "echo '{}' | '${hook}' ready"
+
+    [ "${status}" -eq 0 ]
+    [ -z "${output}" ]
+    [[ "$(cat "${XDG_STATE_HOME}/kaiku/ready")" =~ ^[0-9]+$ ]]
+    [ ! -e "${flag}" ]
+}

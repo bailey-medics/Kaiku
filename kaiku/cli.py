@@ -33,7 +33,7 @@ from kaiku.live.final import live_triggers, match_live, published_parts, restore
 from kaiku.live.issues import LiveIssues
 from kaiku.live.listener import Listener, start_listener
 from kaiku.meeting import Meeting, MeetingError, load_meeting
-from kaiku.publish import PublishError, publish
+from kaiku.publish import PublishError, Runner, checked_gh_runner, gh_runner, publish
 from kaiku.settings import Mode, Purpose, Settings, SettingsError, load_settings
 from kaiku.sheet import Sheet, SheetError, drive_uploader, load_people, open_sheet, set_up
 from kaiku.transcribe.timeline import build_timeline
@@ -43,6 +43,13 @@ from kaiku.transcribe.whisper import transcribe_meeting
 def _process(folder: Path, *, fresh: bool, dry_run: bool) -> int:
     settings = load_settings()
     meeting = load_meeting(folder)
+
+    # Checked before the slow work, so a gh that would not use Kaiku's
+    # token stops the run now rather than after transcription and Claude.
+    if dry_run:
+        run = gh_runner(settings.github_token, settings.gh)
+    else:
+        run = checked_gh_runner(settings.github_token, settings.gh)
 
     count = len(meeting.participants)
     noun = "participant" if count == 1 else "participants"
@@ -85,7 +92,9 @@ def _process(folder: Path, *, fresh: bool, dry_run: bool) -> int:
     frame_of = dict(zip(numbers, frames, strict=True))
 
     if any(trigger.kind == "issue" for trigger in triggers):
-        _hand_over_issues(meeting, settings, numbers, frame_of, live=bool(live), dry_run=dry_run)
+        _hand_over_issues(
+            meeting, settings, numbers, frame_of, run, live=bool(live), dry_run=dry_run
+        )
 
     if meeting.purpose == "business":
         _hand_over_business(meeting, settings, frame_of, dry_run=dry_run)
@@ -111,6 +120,7 @@ def _hand_over_issues(
     settings: Settings,
     numbers: list[int],
     frame_of: dict[int, Path | None],
+    run: Runner,
     *,
     live: bool,
     dry_run: bool,
@@ -125,7 +135,7 @@ def _hand_over_issues(
 
     _cut_crops(meeting, requests, frame_of)
 
-    for done in publish(meeting, settings.issue_repo, dry_run=dry_run):
+    for done in publish(meeting, settings.issue_repo, dry_run=dry_run, run=run):
         print(f"  {'Drafted' if dry_run else 'Published'} {done}")
 
 
@@ -206,6 +216,18 @@ def _sheet_check() -> int:
         return 1
 
     print(f"The sheet is ready, with {len(sheet.actions())} actions in it.")
+
+    return 0
+
+
+def _gh_check() -> int:
+    settings = load_settings()
+    if not settings.github_token:
+        print(f"KAIKU_GITHUB_TOKEN is empty, so {settings.gh} uses its own sign-in.")
+        return 0
+
+    checked_gh_runner(settings.github_token, settings.gh)
+    print(f"{settings.gh} uses KAIKU_GITHUB_TOKEN.")
 
     return 0
 
@@ -352,6 +374,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="Set up an empty business sheet, or check the one in KAIKU_SHEET_ID",
     )
 
+    commands.add_parser(
+        "gh-check",
+        help="Check that gh, or the one in KAIKU_GH, uses KAIKU_GITHUB_TOKEN",
+    )
+
     tidy = commands.add_parser("clean", help="Delete meeting folders past KAIKU_KEEP_DAYS")
     tidy.add_argument("--recordings", type=Path, default=RECORDINGS)
 
@@ -394,6 +421,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _check(args.folder, args.live, business=args.business)
         if args.command == "sheet-check":
             return _sheet_check()
+        if args.command == "gh-check":
+            return _gh_check()
         if args.command == "clean":
             return _clean(args.recordings)
         if args.command == "join":

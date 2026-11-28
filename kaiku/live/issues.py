@@ -27,7 +27,7 @@ from kaiku.handover import (
     prompt_for_request,
 )
 from kaiku.meeting import MeetingError, load_meeting
-from kaiku.publish import PublishError, publish_one
+from kaiku.publish import PublishError, checked_gh_runner, gh_runner, publish_one
 from kaiku.settings import Settings
 from kaiku.sheet import Sheet, SheetError, Uploader, load_people
 
@@ -100,7 +100,10 @@ class LiveIssues:
             box = Box(x=crop["x"], y=crop["y"], width=crop["width"], height=crop["height"])
             cut_crop(self.folder / str(entry["frame"]), box, crop_path(meeting, number))
 
-        return self.publish(meeting, entry, self.settings.issue_repo, dry_run=self.dry_run)
+        token, gh = self.settings.github_token, self.settings.gh
+        run = gh_runner(token, gh) if self.dry_run else checked_gh_runner(token, gh)
+
+        return self.publish(meeting, entry, self.settings.issue_repo, dry_run=self.dry_run, run=run)
 
     def run(self) -> None:
         """Handle requests in the order they are queued, until finish() is called."""

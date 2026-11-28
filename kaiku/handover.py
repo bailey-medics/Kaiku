@@ -3,7 +3,14 @@
 Wait until the session is idle, type /clear and then a prompt to follow
 procedure.md, and wait for the turn to start and finish. The busy flag is
 kept by .claude/hooks/busy.sh: it holds the time a turn began, and is
-removed when the turn ends.
+removed when the turn ends. The same hook writes a ready file when a /clear
+finishes, and the prompt is typed only after that, since keys typed while
+the clear is still running are lost.
+
+A prompt that has not started a turn after a while has Enter pressed again,
+which submits it if it is sitting in the input box. It is never typed a
+second time: if the first copy was only slow, a second would run the
+meeting twice and open every issue twice.
 
 /clear wipes the conversation in the session, which is also where Kaiku is
 developed, so a session a person is using is waited for, and given up on
@@ -22,6 +29,9 @@ CHECKOUT = Path(__file__).resolve().parent.parent
 
 WAIT_FOR_IDLE = 60 * 60  # a person in the session: wait this long, then give up
 STALE_FLAG = 6 * 60 * 60  # a flag older than this is left over from a crash
+CLEAR_TIMEOUT = 30  # wait this long for /clear to finish, then type anyway
+SETTLE = 2  # after the clear, give the input box this long to draw
+FIRST_TRY = 30  # a prompt that has not started a turn by now has Enter pressed again
 START_TIMEOUT = 120  # the prompt must reach Claude within this
 RUN_TIMEOUT = 2 * 60 * 60  # Claude must finish the meeting within this
 POLL = 5
@@ -99,13 +109,26 @@ class Handover:
 
         return True
 
-    def _wait(self, done: Callable[[], bool], limit: float, what: str) -> None:
+    def _ready_time(self) -> int | None:
+        try:
+            return int(self.flag.with_name("ready").read_text().strip())
+        except (FileNotFoundError, ValueError):
+            return None
+
+    def _waited(self, done: Callable[[], bool], limit: float) -> bool:
+        """Poll until done, and say whether it was done within the limit."""
         started = self.clock()
 
         while not done():
             if self.clock() - started > limit:
-                raise HandoverError(what)
+                return False
             self.sleep(POLL)
+
+        return True
+
+    def _wait(self, done: Callable[[], bool], limit: float, what: str) -> None:
+        if not self._waited(done, limit):
+            raise HandoverError(what)
 
     def ensure_session(self) -> None:
         """Start the session with Claude in it, as the boot script does, if it is not running."""
@@ -125,7 +148,27 @@ class Handover:
     def send(self, text: str) -> None:
         target = f"={self.session}:"
         self.tmux("send-keys", "-t", target, "-l", text)
-        self.tmux("send-keys", "-t", target, "Enter")
+        self.press_enter()
+
+    def press_enter(self) -> None:
+        self.tmux("send-keys", "-t", f"={self.session}:", "Enter")
+
+    def clear(self) -> None:
+        """Type /clear and wait for the session to take input again.
+
+        A session without the ready hook, such as one started before it was
+        added, never writes the file, so after a limit the prompt is typed
+        anyway, and the check that the turn started still catches a lost one.
+        """
+        cleared_at = int(self.clock())
+        self.send("/clear")
+
+        def ready() -> bool:
+            finished = self._ready_time()
+            return finished is not None and finished >= cleared_at - 1
+
+        self._waited(ready, CLEAR_TIMEOUT)
+        self.sleep(SETTLE)
 
     def hand_over(self, folder: Path, turva: Path, prompt: str | None = None) -> None:
         """Have Claude follow procedure.md for the meeting, and wait until it has.
@@ -141,8 +184,7 @@ class Handover:
             "processed. Run kaiku process again when it is free.",
         )
 
-        self.send("/clear")
-        self.sleep(3)
+        self.clear()
         sent_at = self.clock()
         self.send(prompt if prompt is not None else prompt_for(folder, turva))
 
@@ -150,7 +192,10 @@ class Handover:
             began = self._flag_time()
             return began is not None and began >= int(sent_at) - 1
 
-        self._wait(started, START_TIMEOUT, "the prompt did not reach Claude.")
+        if not self._waited(started, FIRST_TRY):
+            self.press_enter()
+            self._wait(started, START_TIMEOUT, "the prompt did not reach Claude.")
+
         self._wait(
             lambda: self._flag_time() is None,
             RUN_TIMEOUT,

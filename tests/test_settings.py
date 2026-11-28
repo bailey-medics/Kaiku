@@ -124,3 +124,28 @@ def test_a_bad_live_number_is_refused_by_name(tmp_path: Path, name: str) -> None
 
     with pytest.raises(SettingsError, match=name):
         load_settings(env)
+
+
+def test_the_github_token_is_read_and_kept_out_of_the_repr(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    env.write_text("KAIKU_GITHUB_TOKEN= made-up-token \n", encoding="utf-8")
+
+    settings = load_settings(env)
+
+    assert settings.github_token == "made-up-token"
+    assert "made-up-token" not in repr(settings)
+
+
+def test_the_github_token_is_empty_by_default(tmp_path: Path) -> None:
+    assert load_settings(tmp_path / ".env").github_token == ""
+
+
+def test_gh_is_the_one_on_path_by_default(tmp_path: Path) -> None:
+    assert load_settings(tmp_path / ".env").gh == "gh"
+
+
+def test_gh_can_name_the_real_gh(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    env.write_text("KAIKU_GH=~/bin/gh\n", encoding="utf-8")
+
+    assert load_settings(env).gh == str(Path.home() / "bin" / "gh")

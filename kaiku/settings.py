@@ -5,7 +5,7 @@ has a default except the room link, which only `kaiku join` needs.
 """
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, get_args
 
@@ -46,6 +46,11 @@ class Settings:
     drive_folder_id: str
     google_key: Path
     people: Path
+    # The gh Kaiku runs: a name on PATH, or the real gh's path when the one
+    # on PATH is a wrapper that swaps the token.
+    gh: str = "gh"
+    # Kept out of the repr, so printing the settings never shows it.
+    github_token: str = field(default="", repr=False)
 
     def require_room_link(self) -> str:
         """The room link, or a SettingsError when it is not set."""
@@ -73,6 +78,8 @@ DEFAULTS: dict[str, str] = {
     "KAIKU_DRIVE_FOLDER_ID": "",
     "KAIKU_GOOGLE_KEY": "~/.config/kaiku/google-key.json",
     "KAIKU_PEOPLE": "~/.config/kaiku/people.json",
+    "KAIKU_GITHUB_TOKEN": "",
+    "KAIKU_GH": "gh",
 }
 
 
@@ -144,4 +151,6 @@ def load_settings(env_file: Path | None = None) -> Settings:
         drive_folder_id=values["KAIKU_DRIVE_FOLDER_ID"].strip(),
         google_key=Path(_text(values, "KAIKU_GOOGLE_KEY")).expanduser(),
         people=Path(_text(values, "KAIKU_PEOPLE")).expanduser(),
+        gh=os.path.expanduser(_text(values, "KAIKU_GH")),
+        github_token=values["KAIKU_GITHUB_TOKEN"].strip(),
     )

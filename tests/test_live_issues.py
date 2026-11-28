@@ -1,6 +1,7 @@
 """Tests for kaiku.live.issues, with stand-ins for Claude's session and for gh."""
 
 import json
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +11,7 @@ from kaiku.detect.check import TEXT_FIELDS, CheckError, check_live_request
 from kaiku.handover import HandoverError, prompt_for_request
 from kaiku.live.issues import LiveIssues
 from kaiku.meeting import Meeting
+from kaiku.publish import PublishError, Runner
 from kaiku.settings import DEFAULTS, Settings, load_settings
 from kaiku.sheet import COLUMNS, Sheet
 from tests.test_sheet import FakeWorksheet
@@ -87,7 +89,14 @@ def test_requests_are_handed_over_and_opened_one_at_a_time_in_order(tmp_path: Pa
     claude = FakeClaude(folder)
     published: list[int] = []
 
-    def publish(meeting: Meeting, entry: dict[str, Any], repo: str, *, dry_run: bool) -> str:
+    def publish(
+        meeting: Meeting,
+        entry: dict[str, Any],
+        repo: str,
+        *,
+        dry_run: bool,
+        run: Runner | None = None,
+    ) -> str:
         published.append(entry["number"])
         return f"https://github.com/example/turva/issues/{40 + entry['number']}"
 
@@ -115,7 +124,14 @@ def test_a_failed_handover_is_said_and_left_for_the_final_pass(tmp_path: Path) -
     folder = meeting_folder(tmp_path, [1, 2])
     published: list[int] = []
 
-    def publish(meeting: Meeting, entry: dict[str, Any], repo: str, *, dry_run: bool) -> str:
+    def publish(
+        meeting: Meeting,
+        entry: dict[str, Any],
+        repo: str,
+        *,
+        dry_run: bool,
+        run: Runner | None = None,
+    ) -> str:
         published.append(entry["number"])
         return "drafted"
 
@@ -197,3 +213,57 @@ def test_a_live_action_is_handed_over_with_the_business_prompt_and_added(
     assert "procedure-business.md" in prompts[0]
     assert worksheet.rows[1][:3] == ["1", "Call the bank", "Bo"]
     assert said == ["Live: Wrote to the sheet for trigger 1: - **Added 1:** Call the bank, for Bo."]
+
+
+def test_a_live_issue_is_opened_with_the_github_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = meeting_folder(tmp_path, [1])
+    (tmp_path / ".env").write_text("KAIKU_GITHUB_TOKEN=made-up-token\n", encoding="utf-8")
+    tokens: list[str] = []
+
+    def fake_run(command: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        tokens.append(kwargs["env"]["GH_TOKEN"])
+        # The real gh prints the token it was given.
+        return subprocess.CompletedProcess(command, 0, kwargs["env"]["GH_TOKEN"], "")
+
+    def publish(
+        meeting: Meeting, entry: dict[str, Any], repo: str, *, dry_run: bool, run: Runner
+    ) -> str:
+        run(["gh", "issue", "create"])
+        return "opened"
+
+    monkeypatch.setattr("kaiku.publish.subprocess.run", fake_run)
+    issues = LiveIssues(
+        folder, settings(tmp_path), dry_run=False, handover=FakeClaude(folder), publish=publish
+    )
+
+    assert issues.handle({"number": 1, "frame": None}) == "opened"
+    assert tokens == ["made-up-token", "made-up-token"]
+
+
+def test_a_live_issue_is_not_opened_when_gh_swaps_the_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = meeting_folder(tmp_path, [1])
+    (tmp_path / ".env").write_text("KAIKU_GITHUB_TOKEN=made-up-token\n", encoding="utf-8")
+    opened: list[str] = []
+
+    def fake_run(command: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(command, 0, "the-wrappers-token", "")
+
+    def publish(
+        meeting: Meeting, entry: dict[str, Any], repo: str, *, dry_run: bool, run: Runner
+    ) -> str:
+        opened.append(repo)
+        return "opened"
+
+    monkeypatch.setattr("kaiku.publish.subprocess.run", fake_run)
+    issues = LiveIssues(
+        folder, settings(tmp_path), dry_run=False, handover=FakeClaude(folder), publish=publish
+    )
+
+    with pytest.raises(PublishError, match="does not use KAIKU_GITHUB_TOKEN"):
+        issues.handle({"number": 1, "frame": None})
+
+    assert opened == []

@@ -127,7 +127,13 @@ class FirstCutHearsARequest:
         self.cuts = 0
 
     def transcribe(
-        self, audio: str, *, beam_size: int, initial_prompt: str, word_timestamps: bool
+        self,
+        audio: str,
+        *,
+        beam_size: int,
+        initial_prompt: str,
+        word_timestamps: bool,
+        vad_filter: bool,
     ) -> tuple[Iterable[WhisperSegment], object]:
         self.cuts += 1
         if self.cuts > 1:
@@ -215,7 +221,13 @@ def test_a_business_listener_hears_actions_too(tmp_path: Path) -> None:
 
     class HearsAnAction(FirstCutHearsARequest):
         def transcribe(
-            self, audio: str, *, beam_size: int, initial_prompt: str, word_timestamps: bool
+            self,
+            audio: str,
+            *,
+            beam_size: int,
+            initial_prompt: str,
+            word_timestamps: bool,
+            vad_filter: bool,
         ) -> tuple[Iterable[WhisperSegment], object]:
             self.cuts += 1
             if self.cuts > 1:

@@ -80,7 +80,13 @@ class FakeModel:
         self.cuts: list[str] = []
 
     def transcribe(
-        self, audio: str, *, beam_size: int, initial_prompt: str, word_timestamps: bool
+        self,
+        audio: str,
+        *,
+        beam_size: int,
+        initial_prompt: str,
+        word_timestamps: bool,
+        vad_filter: bool,
     ) -> tuple[Iterable[WhisperSegment], object]:
         self.cuts.append(audio)
         segment = HeardSegment([HeardWord(" hello", 1.0, 1.4)])
