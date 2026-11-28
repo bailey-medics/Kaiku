@@ -1,15 +1,19 @@
 """Tests for the `kaiku` command."""
 
 import json
+import subprocess
 import threading
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 
 from kaiku.cli import choose_mode, main
+from kaiku.detect.check import TEXT_FIELDS
 from kaiku.joiner.store import MeetingStore
 from kaiku.live.listener import Listener
 from kaiku.meeting import Meeting
+from kaiku.publish import publish
 from kaiku.settings import DEFAULTS, Mode, Settings
 from kaiku.transcribe.whisper import Transcript, Word
 
@@ -157,3 +161,63 @@ def test_after_mode_starts_no_listener(
 def test_live_and_after_cannot_both_be_given(tmp_path: Path) -> None:
     with pytest.raises(SystemExit):
         main(["join", "--live", "--after"])
+
+
+def test_the_final_pass_after_a_live_meeting_updates_rather_than_reopens(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fake_transcribe(meeting: Meeting, settings: Settings, *, fresh: bool) -> list[Transcript]:
+        words = (Word("Kaiku", 1.0, 1.3), Word("issue,", 1.4, 1.7), Word("blue", 1.8, 2.0))
+        return [Transcript(speaker="Ana", model="small.en", words=words)]
+
+    request: dict[str, object] = {field: f"the {field}" for field in TEXT_FIELDS}
+    request.update(
+        number=1,
+        at=1.0,
+        ends_at=2.0,
+        crop=None,
+        transcript=[{"speaker": "Ana", "at": 1.0, "text": "Kaiku issue, blue"}],
+    )
+
+    class FakeHandover:
+        def hand_over(self, folder: Path, turva: Path, prompt: str | None = None) -> None:
+            assert prompt is not None and "Final pass after a live meeting" in prompt
+            # Claude rewrites the request with more detail, and drops the issue number.
+            rewritten = {**request, "summary": "Ana asked for it blue, with a border."}
+            (folder / "requests" / "1.json").write_text(json.dumps(rewritten), encoding="utf-8")
+
+    calls: list[list[str]] = []
+
+    def gh(command: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        calls.append(list(command))
+        return subprocess.CompletedProcess(command, 0, "Old body\n", "")
+
+    def fake_publish(meeting: Meeting, repo: str, *, dry_run: bool) -> list[str]:
+        return publish(meeting, repo, dry_run=dry_run, run=gh)
+
+    monkeypatch.setattr("kaiku.cli.transcribe_meeting", fake_transcribe)
+    monkeypatch.setattr("kaiku.cli.Handover", FakeHandover)
+    monkeypatch.setattr("kaiku.cli.publish", fake_publish)
+    (tmp_path / "ana.webm").write_bytes(b"audio")
+    manifest = {
+        "date": "2026-12-04",
+        "participants": [
+            {"name": "Ana", "audio": "ana.webm", "started_at": "2026-12-04T14:00:00Z"}
+        ],
+    }
+    (tmp_path / "meeting.json").write_text(json.dumps(manifest), encoding="utf-8")
+    (tmp_path / "live").mkdir()
+    live_entry = {"number": 1, "speaker": "Ana", "at": 1.2, "heard": "Kaiku"}
+    (tmp_path / "live" / "triggers.json").write_text(json.dumps([live_entry]), encoding="utf-8")
+    (tmp_path / "requests").mkdir()
+    published = {**request, "issue": 42, "issue_url": "https://github.com/x/turva/issues/42"}
+    published["published_hash"] = "what was published during the call"
+    (tmp_path / "requests" / "1.json").write_text(json.dumps(published), encoding="utf-8")
+
+    assert main(["process", str(tmp_path)]) == 0
+
+    assert [call[2] for call in calls] == ["view", "edit"]
+    assert calls[1][3] == "42"
+    saved = json.loads((tmp_path / "requests" / "1.json").read_text(encoding="utf-8"))
+    assert saved["issue"] == 42
+    assert "Matched against the 1 found during the call." in capsys.readouterr().out

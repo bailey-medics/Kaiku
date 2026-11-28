@@ -67,3 +67,15 @@ def test_a_trigger_with_no_screen_share_has_a_null_frame(tmp_path: Path) -> None
     (entry,) = json.loads(path.read_text(encoding="utf-8"))
     assert entry["frame"] is None
     assert entry["frame_size"] is None
+
+
+def test_given_numbers_are_kept_and_windows_still_stop_at_the_next_trigger(
+    tmp_path: Path,
+) -> None:
+    triggers = [Trigger("Ana", 1.0, "Kaiku"), Trigger("Ana", 6.0, "Kaiku")]
+
+    path = write_triggers(tmp_path, triggers, TIMELINE, [None, None], numbers=[3, 1])
+
+    first, second = json.loads(path.read_text(encoding="utf-8"))
+    assert (first["number"], second["number"]) == (3, 1)
+    assert [line["text"] for line in first["lines"]] == ["Kaiku issue, bigger", "agreed"]

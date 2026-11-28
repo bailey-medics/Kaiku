@@ -304,25 +304,29 @@ the actions reported done are ticked off at the end of the meeting.
 
 ## Phase 7: The final pass after a live meeting
 
-- [ ] Remove Phase 5's skip in `kaiku join`, so a live meeting runs
+- [x] Remove Phase 5's skip in `kaiku join`, so a live meeting runs
       this final pass.
-- [ ] When a live meeting ends, run `kaiku process` as now. It
+- [x] When a live meeting ends, run `kaiku process` as now. It
       transcribes the full recordings again, because whole-file
       transcription is more accurate than chunks.
-- [ ] Before writing `triggers.json`, match each trigger the final pass
+- [x] Before writing `triggers.json`, match each trigger the final pass
       finds to a live one, by speaker and a time within 5 seconds, and
       keep the live number. A trigger with no live match takes the next
       free number. A live trigger the final pass does not find is kept
       too, and named in the output, because an issue already exists for
       it.
-- [ ] Add a "Final pass after a live meeting" section to `procedure.md`.
+- [x] Add a "Final pass after a live meeting" section to `procedure.md`.
       Claude rewrites each existing request from the whole transcript,
       keeping its `issue` number, and writes new requests for any it
       missed. Later talk about a request, from after its first draft, goes
       into that request here: this is the only time a live issue is
       updated. `publish` then updates the existing issues with the
       Phase 6 step and opens the new ones.
-- [ ] Tests: matching within and outside the 5 seconds, a missed trigger
+- [x] Found while building: Claude may drop `issue` when it rewrites a
+      request, which would open it a second time. So `kaiku process`
+      saves each request's `issue`, `issue_url` and `published_hash`
+      before the handover and puts back any that go missing.
+- [x] Tests: matching within and outside the 5 seconds, a missed trigger
       numbered after the live ones, an extra live trigger kept, and no
       duplicate issue for a matched request.
 

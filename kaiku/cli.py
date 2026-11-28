@@ -13,10 +13,11 @@ from kaiku.detect.check import CheckError, check_live_request, check_meeting
 from kaiku.detect.requests import write_triggers
 from kaiku.detect.trigger import find_triggers
 from kaiku.frames import Box, FramesError, crop_path, cut_crop, extract_frame, frame_path
-from kaiku.handover import Handover, HandoverError
+from kaiku.handover import Handover, HandoverError, prompt_for_final
 from kaiku.joiner.browser import record, until_stopped
 from kaiku.joiner.store import MeetingStore
 from kaiku.live.chunks import ChunkError, live_model, measure_speed
+from kaiku.live.final import live_triggers, match_live, published_parts, restore_published
 from kaiku.live.issues import LiveIssues
 from kaiku.live.listener import Listener, start_listener
 from kaiku.meeting import MeetingError, load_meeting
@@ -43,24 +44,36 @@ def _process(folder: Path, *, fresh: bool, dry_run: bool) -> int:
         print(f"Transcribed {transcript.speaker}: {words} word{'' if words == 1 else 's'}.")
 
     timeline = build_timeline(meeting, transcripts)
-    triggers = find_triggers(timeline)
-    print(f'Found {len(triggers)} "Kaiku issue" request{"" if len(triggers) == 1 else "s"}.')
+    found = find_triggers(timeline)
+    print(f'Found {len(found)} "Kaiku issue" request{"" if len(found) == 1 else "s"}.')
+
+    live = live_triggers(meeting.folder)
+    numbered = match_live(found, live)
+    if live:
+        print(f"Matched against the {len(live)} found during the call.")
 
     frames: list[Path | None] = []
-    for number, trigger in enumerate(triggers, start=1):
-        frame = extract_frame(meeting, trigger.at, frame_path(meeting, number))
+    for item in numbered:
+        trigger = item.trigger
+        frame = extract_frame(meeting, trigger.at, frame_path(meeting, item.number))
         frames.append(frame)
         seen = f"frame {frame.name}" if frame else "no screen shared"
-        print(f"  {number}. {trigger.at:7.1f}s  {trigger.speaker}, {seen}")
+        note = "" if item.found else ", found only during the call, so kept"
+        print(f"  {item.number}. {trigger.at:7.1f}s  {trigger.speaker}, {seen}{note}")
 
-    path = write_triggers(meeting.folder, triggers, timeline, frames)
+    triggers = [item.trigger for item in numbered]
+    numbers = [item.number for item in numbered]
+    path = write_triggers(meeting.folder, triggers, timeline, frames, numbers)
     print(f"Wrote {path.name}.")
 
     if not triggers:
         return 0
 
+    kept = published_parts(meeting.folder, numbers)
+    prompt = prompt_for_final(meeting.folder, settings.turva_path) if live else None
     print("Handing the meeting to Claude in the kaiku session.")
-    Handover().hand_over(meeting.folder, settings.turva_path)
+    Handover().hand_over(meeting.folder, settings.turva_path, prompt)
+    restore_published(meeting.folder, kept)
     requests = check_meeting(meeting.folder)
     print(f"Claude wrote {len(requests)} good request{'' if len(requests) == 1 else 's'}.")
 
@@ -71,7 +84,7 @@ def _process(folder: Path, *, fresh: bool, dry_run: bool) -> int:
             cut_crop(frame, box, crop_path(meeting, int(request["number"])))
 
     for done in publish(meeting, settings.issue_repo, dry_run=dry_run):
-        print(f"  {'Drafted' if dry_run else 'Opened'} {done}")
+        print(f"  {'Drafted' if dry_run else 'Published'} {done}")
 
     return 0
 
@@ -161,13 +174,7 @@ def _join(recordings: Path, hours: float, *, dry_run: bool, mode: Mode | None = 
 
     print(f"Recorded {seen} stream{'' if seen == 1 else 's'} into {folder}.")
 
-    if live:
-        # Until the final pass can match live issues, running it would open
-        # each request a second time, so a live meeting stops here.
-        print("The final pass after a live meeting is not built yet, so it is skipped.")
-        result = 0
-    else:
-        result = _process(folder, fresh=False, dry_run=dry_run)
+    result = _process(folder, fresh=False, dry_run=dry_run)
     _clean(recordings)
 
     return result

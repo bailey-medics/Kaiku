@@ -97,3 +97,27 @@ checkout and the request's number, `<n>`. Then:
 - **Run `uv run kaiku check <meeting folder> --live <n>`.** If it names a
   problem, fix the request and run it again. Then stop: `kaiku join`
   opens the issue itself.
+
+## Final pass after a live meeting
+
+After a live meeting, `kaiku process` hands the whole meeting over once
+more, with a prompt naming this section. The requests written during the
+call are already in `requests/`, and most already have an issue.
+
+- **`triggers.json` keeps the live numbers.** A trigger found during the
+  call and again now has the same `number`, so `requests/<n>.json` is
+  the same request. A trigger the call missed has a new number with no
+  request yet.
+- **Rewrite every request from the whole transcript**, following "For
+  each trigger". The lines in `triggers.json` now run to the next
+  trigger, so anything said about a request after its first draft goes
+  into it here: extend `transcript`, move `ends_at`, and rewrite the
+  title, summary and crop if what was said changes them. This is the
+  only time a live issue is updated.
+- **Keep `issue`, `issue_url` and `published_hash` exactly as they are.**
+  They are how Kaiku knows the issue exists. `kaiku process` puts them
+  back if they go missing, but leave them alone.
+- **Write a request for each new trigger**, as after any meeting.
+
+Then finish as "When every request is written" says. `kaiku process`
+updates the issues whose requests changed, and opens the new ones.

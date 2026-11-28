@@ -47,17 +47,22 @@ def write_triggers(
     triggers: list[Trigger],
     timeline: list[TimedWord],
     frames: Sequence[Path | None],
+    numbers: Sequence[int] | None = None,
 ) -> Path:
     """Write triggers.json, with each window stopping at the next trigger.
 
-    A trigger said while no screen was shared has a null frame and frame_size.
+    The triggers are numbered 1, 2, 3 in order unless numbers are given, as
+    after a live meeting, where they keep the live pass's numbers. A trigger
+    said while no screen was shared has a null frame and frame_size.
     """
     entries = []
+    given = list(numbers) if numbers is not None else list(range(1, len(triggers) + 1))
 
-    for number, trigger in enumerate(triggers, start=1):
-        stop = triggers[number].at if number < len(triggers) else None
+    for i, trigger in enumerate(triggers):
+        number = given[i]
+        stop = triggers[i + 1].at if i + 1 < len(triggers) else None
         lines = as_lines(window(timeline, trigger.at, stop))
-        frame = frames[number - 1]
+        frame = frames[i]
         size = list(frame_size(frame)) if frame is not None else None
         entries.append(
             {

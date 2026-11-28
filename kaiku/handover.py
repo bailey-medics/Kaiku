@@ -48,6 +48,13 @@ def prompt_for(folder: Path, turva: Path) -> str:
     )
 
 
+def prompt_for_final(folder: Path, turva: Path) -> str:
+    return (
+        'Follow the "Final pass after a live meeting" section of procedure.md '
+        f"for the meeting folder {folder.resolve()}, with the Turva checkout at {turva}."
+    )
+
+
 def prompt_for_request(folder: Path, turva: Path, number: int) -> str:
     return (
         'Follow the "One request, during the meeting" section of procedure.md '
