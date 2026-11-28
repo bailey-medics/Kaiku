@@ -188,18 +188,22 @@ Lands in Kaiku, committed straight to `main` with `/cp`.
 Lands in Kaiku, committed straight to `main` with `/cp`. Pure Python,
 with no model or network.
 
-- [ ] In `kaiku/transcribe/timeline.py`, merge the per-person
+- [x] In `kaiku/transcribe/timeline.py`, merge the per-person
       transcripts into one timeline. Each word's time becomes a meeting
       time: its time in the file plus that file's `started_at`, less the
       earliest `started_at`. Sort by meeting time.
-- [ ] In `kaiku/detect/trigger.py`, find each "Kaiku issue". Match the
+- [x] In `kaiku/detect/trigger.py`, find each "Kaiku issue". Match the
       word loosely, because Whisper will mis-hear it: "Kaiku", and near
-      misses such as "Kaiko", "Kyku", "Kiku" and "Kai coo", when the next
+      misses such as "Kaiko", "Kyku", "Kiku" and "Kai koo", when the next
       word is "issue". Use a small edit-distance check rather than a
       fixed list, and keep the threshold in one constant.
-- [ ] Only the trigger counts. Kaiku never guesses at an issue from
+- [x] Found while building: on the test call, the word before "Kaiku"
+      joined with it into a near miss of its own, so one request was
+      counted twice. Two words are now joined only when the second does
+      not already sound like "Kaiku" alone, and a test covers it.
+- [x] Only the trigger counts. Kaiku never guesses at an issue from
       general conversation, as the brief decided.
-- [ ] Tests: two speakers whose files start three seconds apart merge in
+- [x] Tests: two speakers whose files start three seconds apart merge in
       the right order; each near miss is found; "Kaiku" without "issue",
       and "issue" without "Kaiku", are not.
 
