@@ -194,7 +194,7 @@ the actions reported done are ticked off at the end of the meeting.
 
 ## Phase 3: Transcribing a growing recording in overlapping chunks
 
-- [ ] Add `kaiku/live/chunks.py`. Given a stream's growing `.webm`, the
+- [x] Add `kaiku/live/chunks.py`. Given a stream's growing `.webm`, the
       next chunk's start and the settings, it cuts the audio from
       `start - overlap` to `start + chunk + overlap` with ffmpeg into a
       temporary WAV in the meeting's `live/` folder, and hands it to
@@ -204,22 +204,27 @@ the actions reported done are ticked off at the end of the meeting.
       overlap`, read with `ffprobe`. ffmpeg decodes from the start
       rather than jumping, as `kaiku/frames` already does, because a
       browser's recording has no index.
-- [ ] Keep only the words whose middle falls inside the chunk's own
+- [x] Keep only the words whose middle falls inside the chunk's own
       `start` to `start + chunk` span, and shift their times back to the
       file's time. The overlap gives Whisper context on both sides, and
       the middle rule means each word is kept by exactly one chunk, so
       nothing is counted twice and nothing split by an edge is lost.
-- [ ] Save each stream's words as they arrive to
+- [x] Save each stream's words as they arrive to
       `live/transcripts/<name>.json`, in the shape `kaiku/transcribe`
       already reads, so the trigger finder and the timeline need no
       change.
-- [ ] Measure the speed on the test call in `recordings/2026-11-28-test`
+- [x] Measure the speed on the test call in `recordings/2026-11-28-test`
       and print it: seconds of audio transcribed per second of work. Write
-      the figure into this step. Below 1, Whisper cannot keep up with one
+      the figure into this step. Built as `kaiku speed <meeting folder>`.
+      On the test call, `base.en` ran at 19.2 seconds of audio per second
+      of work on the dev box's 24 processor threads, and heard the same
+      46 words in 30 second chunks as `small.en` did over the whole file.
+      So one speaker keeps up many times over; a full meeting with
+      several speakers is still to be measured in the live test call. Below 1, Whisper cannot keep up with one
       speaker. Kaiku then carries on behind, transcribing every chunk in
       order, and the listener prints how many seconds behind the call it
       is after each pass.
-- [ ] Tests in `tests/test_live_chunks.py`, with a fake Whisper model and
+- [x] Tests in `tests/test_live_chunks.py`, with a fake Whisper model and
       a short audio file ffmpeg makes in the test: the cut times, the
       middle rule at both edges, a word straddling an edge kept once,
       and a chunk waited for until the file is long enough.

@@ -16,6 +16,7 @@ from kaiku.frames import Box, FramesError, crop_path, cut_crop, extract_frame, f
 from kaiku.handover import Handover, HandoverError
 from kaiku.joiner.browser import record, until_stopped
 from kaiku.joiner.store import MeetingStore
+from kaiku.live.chunks import ChunkError, live_model, measure_speed
 from kaiku.meeting import MeetingError, load_meeting
 from kaiku.publish import PublishError, publish
 from kaiku.settings import Mode, SettingsError, load_settings
@@ -69,6 +70,22 @@ def _process(folder: Path, *, fresh: bool, dry_run: bool) -> int:
 
     for done in publish(meeting, settings.issue_repo, dry_run=dry_run):
         print(f"  {'Drafted' if dry_run else 'Opened'} {done}")
+
+    return 0
+
+
+def _speed(folder: Path) -> int:
+    settings = load_settings()
+    meeting = load_meeting(folder)
+    model = live_model(settings)
+
+    for person in meeting.participants:
+        speed = measure_speed(person.audio, person.name, folder, settings, model)
+        verdict = "keeps up" if speed >= 1 else "falls behind"
+        print(
+            f"{person.name}: {speed:.1f} seconds of audio per second of work with "
+            f"{settings.live_whisper_model}, so one speaker {verdict}."
+        )
 
     return 0
 
@@ -140,6 +157,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--dry-run", action="store_true", help="Write the issues into the folder, open none"
     )
 
+    speed = commands.add_parser(
+        "speed", help="Time the live Whisper model on a recorded meeting's audio"
+    )
+    speed.add_argument("folder", type=Path)
+
     check = commands.add_parser("check", help="Check the requests Claude wrote for a meeting")
     check.add_argument("folder", type=Path)
 
@@ -173,6 +195,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "process":
             return _process(args.folder, fresh=args.fresh, dry_run=args.dry_run)
+        if args.command == "speed":
+            return _speed(args.folder)
         if args.command == "check":
             return _check(args.folder)
         if args.command == "clean":
@@ -181,6 +205,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _join(args.recordings, args.hours, dry_run=args.dry_run, mode=args.mode)
     except (
         CheckError,
+        ChunkError,
         FramesError,
         HandoverError,
         MeetingError,

@@ -72,12 +72,12 @@ def faster_whisper_model(settings: Settings) -> WhisperModel:
     return model
 
 
-def _file_name(speaker: str) -> str:
+def speaker_file_name(speaker: str) -> str:
     return re.sub(r"[^a-z0-9_-]+", "-", speaker.lower()).strip("-") + ".json"
 
 
 def transcript_path(meeting: Meeting, participant: Participant) -> Path:
-    return meeting.folder / "transcripts" / _file_name(participant.name)
+    return meeting.folder / "transcripts" / speaker_file_name(participant.name)
 
 
 def transcribe_audio(
