@@ -470,10 +470,12 @@ the actions reported done are ticked off at the end of the meeting.
 
 ## Phase 12: The README
 
-- [ ] Add a "Live mode" section to `README.md`: what it does, the
+- [x] Add a "Live mode" section to `README.md`: what it does, the
       setting and the flags, the tuning settings, and that the final pass
       always runs afterwards.
-- [ ] Add a "Business meetings" section: the room, `just business` and `just business-stop`, the
+- [x] Add a "Join the call" section too, because the README had none
+      for `kaiku join` and the timer, and live mode builds on them.
+- [x] Add a "Business meetings" section: the room, `just business` and `just business-stop`, the
       triggers, the sheet's columns, setting up the service account and
       `people.json`, and `kaiku sheet-check`.
 
