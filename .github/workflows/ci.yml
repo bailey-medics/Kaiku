@@ -1,0 +1,84 @@
+# CI for Kaiku. Kaiku takes direct commits to main, so this runs on every
+# push to main, and on a pull request should one ever be opened.
+#
+# - pre-commit: every hook in .pre-commit-config.yaml, over every file.
+# - tests: `just test`'s two suites, the Python tests then the bats tests.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pre-commit:
+    runs-on: ubuntu-26.04
+    name: pre-commit
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.14"
+          enable-cache: true
+
+      # The ruff and mypy hooks run from the project's environment.
+      - name: Install Kaiku and its dev tools
+        run: uv sync --locked
+
+      - name: Cache the pre-commit hooks
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
+
+      - name: Run pre-commit
+        run: uv tool run pre-commit@4.7.0 run --all-files --show-diff-on-failure --color=always
+
+  tests:
+    runs-on: ubuntu-26.04
+    name: Tests
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.14"
+          enable-cache: true
+
+      - name: Install Kaiku and its dev tools
+        run: uv sync --locked
+
+      - name: Set up bats
+        uses: bats-core/bats-action@77d6fb60505b4d0d1d73e48bd035b55074bbfb43 # 4.0.0
+        with:
+          # Pinned, so a bats release cannot change what CI runs.
+          bats-version: "1.14.0"
+          # Only bats core is needed; the tests use no helper libraries.
+          support-install: false
+          assert-install: false
+          detik-install: false
+          file-install: false
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Python tests
+        run: uv run pytest
+
+      - name: Bats tests
+        run: bats tests

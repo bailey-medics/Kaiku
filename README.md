@@ -143,3 +143,18 @@ into the meeting folder's `sheet-changes.md` instead.
 ## Develop
 
 `just test` runs the tests, and `just lint` runs ruff and mypy.
+
+Run `just hooks` once after cloning. It points git at `.githooks/`, so
+every commit runs the checks in `.pre-commit-config.yaml` on the staged
+files: ruff, mypy, spelling, secret scanning, the workflow and shell
+checks, and a check for home and dev set-up details. `just pc` runs them
+all over every file. The hook needs `pre-commit`
+(`uv tool install pre-commit`).
+
+The home details check also refuses the words in
+`~/.config/kaiku/home-details-denylist`, one per line, such as your own
+devices' hostnames. It makes the file the first time it runs, and the
+file stays outside the repository.
+
+CI, in `.github/workflows/ci.yml`, runs every pre-commit check and both
+test suites on each push to `main`.

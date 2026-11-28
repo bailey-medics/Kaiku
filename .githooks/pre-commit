@@ -1,0 +1,10 @@
+#!/usr/bin/env sh
+# Runs the checks in .pre-commit-config.yaml on the staged files, and stops
+# the commit if one fails. `just hooks` points git at this folder.
+
+if ! command -v pre-commit >/dev/null 2>&1; then
+	echo "pre-commit is not installed. Install it with: uv tool install pre-commit" >&2
+	exit 1
+fi
+
+exec pre-commit run

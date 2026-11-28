@@ -29,6 +29,20 @@ lint:
     uv run mypy
 
 
+# The path is relative, so git resolves it against whichever worktree is
+# committing and each runs its own branch's hook. Not `pre-commit install`:
+# it refuses to run while core.hooksPath is set.
+# Switch on the git hook, which runs the pre-commit checks on every commit
+hooks:
+    git config core.hooksPath .githooks
+
+
+alias pc := pre-commit
+# Run every pre-commit check over every file, as CI does
+pre-commit:
+    pre-commit run --all-files
+
+
 # Install and switch on the Friday timer, which makes the dev box join the call itself
 timer-install:
     mkdir -p ~/.config/systemd/user

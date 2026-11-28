@@ -1,0 +1,11 @@
+# Gitleaks configuration: the rules to scan with.
+# See https://github.com/gitleaks/gitleaks#configuration
+#
+# A config file REPLACES the built-in rules unless it says to extend them,
+# so the [extend] block below is what makes the scan a scan: never remove
+# it. Add an [[allowlists]] entry for a made-up value a test needs.
+
+title = "Kaiku gitleaks config"
+
+[extend]
+useDefault = true

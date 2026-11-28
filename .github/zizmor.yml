@@ -1,0 +1,12 @@
+# Settings for zizmor, the security checker for the GitHub Actions
+# workflows. Read by the pre-commit hook, which passes it with --config.
+#
+# Audits: https://docs.zizmor.sh/audits/
+
+rules:
+  # Every action is pinned by commit, with its version as a comment
+  # (`@<sha> # v7.0.1`), because a tag can be moved to other code.
+  unpinned-uses:
+    config:
+      policies:
+        "*": hash-pin

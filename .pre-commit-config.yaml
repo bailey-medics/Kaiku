@@ -1,0 +1,93 @@
+# The checks every commit runs, through .githooks/pre-commit, and CI runs
+# over every file. `just hooks` switches the git hook on; `just pc` runs
+# them all by hand.
+repos:
+  # ruff and mypy run from the project's own environment, so they are the
+  # versions uv.lock pins and read the settings in pyproject.toml: the same
+  # as `just lint`. mypy checks the whole package each time, strict, as one
+  # file's types depend on another's.
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff (lint)
+        entry: uv run ruff check --fix
+        language: system
+        types: [python]
+
+      - id: ruff-format
+        name: ruff (format)
+        entry: uv run ruff format
+        language: system
+        types: [python]
+
+      - id: mypy
+        name: mypy (strict)
+        entry: uv run mypy
+        language: system
+        files: ^(kaiku/|tests/).*\.py$|^pyproject\.toml$
+        pass_filenames: false
+
+      # The repository is public, so an address on a home network or a
+      # tailnet must not reach it. CI runs the patterns; a developer's
+      # machine also refuses the literals in its own denylist. See
+      # scripts/check-home-details.sh.
+      - id: check-home-details
+        name: check for home and dev set-up details
+        entry: scripts/check-home-details.sh
+        language: system
+        types: [text]
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-toml
+      - id: check-json
+      - id: check-added-large-files
+
+  - repo: https://github.com/streetsidesoftware/cspell-cli
+    rev: v10.3.0
+    hooks:
+      - id: cspell
+        name: cspell (spelling checker)
+        # cspell.config.json checks Markdown only. A run handed no file it
+        # checks fails, so the hook is handed the Markdown alone.
+        types: [markdown]
+        args:
+          - --no-progress
+          - --config
+          - cspell.config.json
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+        name: gitleaks (secret scanning)
+
+  - repo: https://github.com/zizmorcore/zizmor-pre-commit
+    rev: v1.31.1
+    hooks:
+      - id: zizmor
+        name: zizmor (GitHub Actions security)
+        # --offline because the audits that call GitHub need a token.
+        # --min-severity low leaves out findings zizmor itself only
+        # reports as informational.
+        args:
+          - --no-progress
+          - --offline
+          - --min-severity=low
+          - --config=.github/zizmor.yml
+
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.11.0.1
+    hooks:
+      - id: shellcheck
+        name: shellcheck (shell scripts)
+        # Brings its own shellcheck, so no machine needs one installed. The
+        # bats tests are left out: shellcheck reads them as a dialect of
+        # their own.
+        args:
+          - --source-path=SCRIPTDIR
+        exclude: \.bats$
