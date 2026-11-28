@@ -14,7 +14,10 @@ from kaiku.business import (
     BusinessError,
     business_triggers,
     check_business,
+    check_live_business,
     publish_business,
+    published_business,
+    restore_business,
     write_open_actions,
 )
 from kaiku.clean import RECORDINGS, clean
@@ -152,11 +155,13 @@ def _hand_over_business(
         print("No actions were raised, and none are open, so the sheet is left as it is.")
         return
 
+    kept, applied = published_business(meeting.folder)
     write_open_actions(meeting.folder, open_actions)
     print(
         f"Handing the actions, and {len(open_actions)} open ones, to Claude in the kaiku session."
     )
     Handover().hand_over(meeting.folder, settings.turva_path, prompt_for_business(meeting.folder))
+    restore_business(meeting.folder, kept, applied)
 
     people = load_people(settings.people)
     actions, ticks = check_business(meeting.folder, people)
@@ -206,6 +211,12 @@ def _sheet_check() -> int:
 
 
 def _check(folder: Path, live: int | None = None, *, business: bool = False) -> int:
+    if business and live is not None:
+        settings = load_settings()
+        check_live_business(folder, live, load_people(settings.people))
+        print(f"Trigger {live} is good.")
+        return 0
+
     if business:
         settings = load_settings()
         actions, ticks = check_business(folder, load_people(settings.people))
@@ -266,8 +277,18 @@ def _join(
     if live:
         print("Live mode opens each request's issue during the call.")
         issues = LiveIssues(folder, settings, dry_run=dry_run)
+        if purpose == "business":
+            # Read once, so a live "Kaiku done" can only tick an action that was
+            # open when the meeting began, or that was added during it.
+            folder.mkdir(parents=True, exist_ok=True)
+            issues.sheet = _open_sheet_for(settings, dry_run=dry_run)
+            issues.uploader = drive_uploader(settings)
+            open_actions = issues.sheet.open_actions() if issues.sheet is not None else []
+            write_open_actions(folder, open_actions)
+            print(f"Live mode also writes actions to the sheet, with {len(open_actions)} open.")
         issues_thread = issues.start()
-        listening = start_listener(Listener(folder, settings, on_ready=issues.submit))
+        listener = Listener(folder, settings, on_ready=issues.submit, kinds=KINDS[purpose])
+        listening = start_listener(listener)
 
     try:
         finished = until_stopped(folder / "STOP", hours * 3600)

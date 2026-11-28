@@ -1,11 +1,15 @@
 """Live issues: hand each ready request to Claude, then open its issue, one at a time.
 
+In a business meeting the same queue takes "Kaiku action" and "Kaiku done":
+Claude writes the action or the tick, and the sheet is written at once.
+
 This runs on its own thread, fed by the listener, so the listener carries
 on transcribing while Claude works. The handover waits for the kaiku
 session to be idle, so a person using it delays the live issues and never
 loses them. A request that fails here is left for the final pass.
 """
 
+import json
 import queue
 import threading
 from collections.abc import Callable
@@ -13,12 +17,19 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+from kaiku.business import BusinessError, check_live_business, publish_business
 from kaiku.detect.check import CheckError, check_live_request
 from kaiku.frames import Box, FramesError, crop_path, cut_crop
-from kaiku.handover import Handover, HandoverError, prompt_for_request
+from kaiku.handover import (
+    Handover,
+    HandoverError,
+    prompt_for_live_business,
+    prompt_for_request,
+)
 from kaiku.meeting import MeetingError, load_meeting
 from kaiku.publish import PublishError, publish_one
 from kaiku.settings import Settings
+from kaiku.sheet import Sheet, SheetError, Uploader, load_people
 
 
 class HandsOver(Protocol):
@@ -36,14 +47,47 @@ class LiveIssues:
     handover: HandsOver = field(default_factory=Handover)
     publish: Publisher = publish_one
     say: Callable[[str], None] = print
+    sheet: Sheet | None = None
+    uploader: Uploader | None = None
     waiting: "queue.Queue[dict[str, Any] | None]" = field(default_factory=queue.Queue)
 
     def submit(self, entry: dict[str, Any]) -> None:
         """Queue a ready request from the listener."""
         self.waiting.put(entry)
 
+    def handle_business(self, entry: dict[str, Any]) -> str | None:
+        """Have Claude write the action or tick, check it, and write it to the sheet."""
+        number = int(entry["number"])
+        prompt = prompt_for_live_business(self.folder, number)
+        self.handover.hand_over(self.folder, self.settings.turva_path, prompt)
+
+        people = load_people(self.settings.people)
+        check_live_business(self.folder, number, people)
+        meeting = load_meeting(self.folder)
+
+        action = self.folder / "actions" / f"{number}.json"
+        if entry["kind"] == "action" and entry.get("frame") and action.is_file():
+            crop = json.loads(action.read_text(encoding="utf-8")).get("crop")
+            if crop:
+                box = Box(x=crop["x"], y=crop["y"], width=crop["width"], height=crop["height"])
+                cut_crop(self.folder / str(entry["frame"]), box, crop_path(meeting, number))
+
+        changes = publish_business(
+            meeting,
+            self.sheet,
+            people,
+            uploader=self.uploader,
+            dry_run=self.dry_run,
+            triggers=[entry],
+        )
+
+        return " ".join(changes) if changes else None
+
     def handle(self, entry: dict[str, Any]) -> str | None:
         """Have Claude write the request, check it, and open its issue."""
+        if entry.get("kind", "issue") != "issue":
+            return self.handle_business(entry)
+
         number = int(entry["number"])
         prompt = prompt_for_request(self.folder, self.settings.turva_path, number)
         self.handover.hand_over(self.folder, self.settings.turva_path, prompt)
@@ -68,11 +112,25 @@ class LiveIssues:
             number = entry["number"]
             try:
                 done = self.handle(entry)
-            except (CheckError, FramesError, HandoverError, MeetingError, PublishError) as error:
+            except (
+                BusinessError,
+                CheckError,
+                FramesError,
+                HandoverError,
+                MeetingError,
+                PublishError,
+                SheetError,
+            ) as error:
                 self.say(f"Live: request {number} was not opened, so the final pass will: {error}")
                 continue
 
-            if done is not None:
+            if done is None:
+                continue
+
+            if entry.get("kind", "issue") != "issue":
+                where = "Would write to the sheet" if self.dry_run else "Wrote to the sheet"
+                self.say(f"Live: {where} for trigger {number}: {done}")
+            else:
                 action = "Drafted" if self.dry_run else "Opened"
                 self.say(f"Live: {action} request {number}: {done}")
 

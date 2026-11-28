@@ -11,7 +11,10 @@ from kaiku.business import (
     CHANGES,
     BusinessError,
     check_business,
+    check_live_business,
     publish_business,
+    published_business,
+    restore_business,
     said_word_for_word,
     write_open_actions,
 )
@@ -293,3 +296,87 @@ def test_a_refused_drive_upload_is_reported(
 
     with pytest.raises(SheetError, match="Drive refused 2-crop.png: 403"):
         DriveUploader(key=tmp_path / "key.json", folder_id="folder1").upload(picture, "m-2.png")
+
+
+# Live business meetings.
+
+
+def live_entries(folder: Path, entries: list[dict[str, Any]]) -> None:
+    (folder / "live").mkdir(exist_ok=True)
+    (folder / "live" / "triggers.json").write_text(json.dumps(entries), encoding="utf-8")
+
+
+def test_a_live_action_is_appended_once(tmp_path: Path) -> None:
+    meeting, sheet, worksheet = business_folder(tmp_path)
+    entry = {"number": 2, "kind": "action", "frame": None}
+
+    first = publish_business(meeting, sheet, {}, uploader=None, dry_run=False, triggers=[entry])
+    second = publish_business(meeting, sheet, {}, uploader=None, dry_run=False, triggers=[entry])
+
+    assert first == ["- **Added 2:** Call the bank, for Bo."]
+    assert second == []
+    assert len(worksheet.rows) == 3
+
+
+def test_a_live_tick_of_an_action_added_live_is_allowed(tmp_path: Path) -> None:
+    meeting, sheet, worksheet = business_folder(tmp_path)
+    live_entries(tmp_path, [{"number": 2, "kind": "action"}, {"number": 3, "kind": "done"}])
+    publish_business(
+        meeting, sheet, {}, uploader=None, dry_run=False, triggers=[{"number": 2, "kind": "action"}]
+    )
+    tick = {"id": "2", "status": "done", "quote": "call them", "trigger": 3}
+    (tmp_path / "ticks.json").write_text(json.dumps([tick]), encoding="utf-8")
+
+    check_live_business(tmp_path, 3, {})
+    publish_business(
+        meeting, sheet, {}, uploader=None, dry_run=False, triggers=[{"number": 3, "kind": "done"}]
+    )
+
+    assert worksheet.rows[2][COLUMNS.index("Status")] == "Done"
+
+
+def test_a_live_tick_of_an_id_not_open_at_the_start_is_refused(tmp_path: Path) -> None:
+    business_folder(tmp_path)
+    live_entries(tmp_path, [{"number": 3, "kind": "done"}])
+    tick = {"id": "5", "status": "done", "quote": "call them", "trigger": 3}
+    (tmp_path / "ticks.json").write_text(json.dumps([tick]), encoding="utf-8")
+
+    with pytest.raises(BusinessError, match="id '5' is not an open action"):
+        check_live_business(tmp_path, 3, {})
+
+
+def test_the_final_pass_keeps_live_rows_and_ticks_and_updates_a_rewritten_row(
+    tmp_path: Path,
+) -> None:
+    meeting, sheet, worksheet = business_folder(tmp_path, ticks=[DONE])
+    publish_business(meeting, sheet, {}, uploader=None, dry_run=False)  # live: row 2, tick 1
+    kept, applied = published_business(tmp_path)
+
+    # Claude rewrites both from the whole transcript, dropping what Kaiku keeps.
+    rewritten = an_action(2, action="Call the bank about the loan")
+    (tmp_path / "actions" / "2.json").write_text(json.dumps(rewritten), encoding="utf-8")
+    (tmp_path / "ticks.json").write_text(json.dumps([DONE]), encoding="utf-8")
+    restore_business(tmp_path, kept, applied)
+    rows_before = len(worksheet.rows)
+
+    changes = publish_business(meeting, sheet, {}, uploader=None, dry_run=False)
+
+    assert changes == ["- **Updated 2:** Call the bank about the loan, for Bo."]
+    assert len(worksheet.rows) == rows_before
+    assert worksheet.rows[2][COLUMNS.index("Action")] == "Call the bank about the loan"
+    assert worksheet.rows[1][COLUMNS.index("Evidence")] == f'"{DONE["quote"]}"'
+
+
+def test_the_final_review_still_ticks_an_action_reported_done_without_a_trigger(
+    tmp_path: Path,
+) -> None:
+    # No "Kaiku done" was said, but the meeting reported the contract sent.
+    meeting, sheet, worksheet = business_folder(tmp_path, actions={})
+    entries = [{"number": 1, "kind": "issue", "frame_size": None}]
+    (tmp_path / "triggers.json").write_text(json.dumps(entries), encoding="utf-8")
+    (tmp_path / "ticks.json").write_text(json.dumps([DONE]), encoding="utf-8")
+
+    check_business(tmp_path, {})
+    publish_business(meeting, sheet, {}, uploader=None, dry_run=False)
+
+    assert worksheet.rows[1][COLUMNS.index("Status")] == "Done"

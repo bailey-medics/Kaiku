@@ -160,6 +160,10 @@ def check_ticks(folder: Path, open_ids: set[str]) -> list[dict[str, Any]]:
         if not isinstance(tick, dict):
             raise BusinessError(f"{where} must be an object.")
 
+        # Already written to the sheet during the meeting: it was checked then.
+        if tick.get("applied"):
+            continue
+
         if str(tick.get("id")) not in open_ids:
             raise BusinessError(f"{where}: id {tick.get('id')!r} is not an open action.")
 
@@ -198,6 +202,82 @@ def _save(path: Path, data: Any) -> None:
     path.write_text(json.dumps(data, indent=1), encoding="utf-8")
 
 
+def live_open_ids(folder: Path) -> set[str]:
+    """During a live meeting: the actions open when it began, and those added in it."""
+    open_file = folder / OPEN_ACTIONS
+    if not open_file.is_file():
+        raise BusinessError(f"{folder} has no {OPEN_ACTIONS}. It is written when the join starts.")
+
+    ids = {str(a["id"]) for a in json.loads(open_file.read_text(encoding="utf-8"))}
+    for path in sorted((folder / "actions").glob("*.json")):
+        row_id = json.loads(path.read_text(encoding="utf-8")).get("row_id")
+        if row_id:
+            ids.add(str(row_id))
+
+    return ids
+
+
+def check_live_business(folder: Path, number: int, people: dict[str, str]) -> None:
+    """Check the one action or tick Claude wrote during the meeting."""
+    path = folder / "live" / TRIGGERS_FILE
+    entries: list[dict[str, Any]] = json.loads(path.read_text(encoding="utf-8"))
+    entry = next((e for e in entries if e["number"] == number), None)
+    if entry is None:
+        raise BusinessError(f"live/{TRIGGERS_FILE} has no trigger {number}.")
+
+    if entry.get("kind") == "action":
+        size = entry.get("frame_size")
+        frame = (int(size[0]), int(size[1])) if size else None
+        check_action(folder, number, people, frame)
+        return
+
+    check_ticks(folder, live_open_ids(folder))
+
+
+# What a published action or applied tick must keep, whatever Claude rewrites.
+ACTION_KEYS = ("row_id", "published")
+
+
+def published_business(folder: Path) -> tuple[dict[int, dict[str, Any]], list[dict[str, Any]]]:
+    """Each action's row ID, and the ticks applied, before Claude rewrites them."""
+    actions: dict[int, dict[str, Any]] = {}
+    for path in sorted((folder / "actions").glob("*.json")):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        kept = {key: data[key] for key in ACTION_KEYS if key in data}
+        if kept and isinstance(data.get("number"), int):
+            actions[data["number"]] = kept
+
+    ticks_path = folder / TICKS
+    ticks = json.loads(ticks_path.read_text(encoding="utf-8")) if ticks_path.is_file() else []
+
+    return actions, [t for t in ticks if t.get("applied")]
+
+
+def restore_business(
+    folder: Path, actions: dict[int, dict[str, Any]], applied: list[dict[str, Any]]
+) -> None:
+    """Put back row IDs Claude dropped, and mark ticks already applied, so none happen twice."""
+    for number, kept in actions.items():
+        path = action_path(folder, number)
+        if not path.is_file():
+            continue
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if any(data.get(key) != value for key, value in kept.items()):
+            data.update(kept)
+            _save(path, data)
+
+    ticks_path = folder / TICKS
+    if not ticks_path.is_file():
+        return
+
+    done_before = {(str(t["id"]), t["status"]) for t in applied}
+    ticks = json.loads(ticks_path.read_text(encoding="utf-8"))
+    for tick in ticks:
+        if (str(tick.get("id")), tick.get("status")) in done_before:
+            tick["applied"] = True
+    _save(ticks_path, ticks)
+
+
 def publish_business(
     meeting: Meeting,
     sheet: Sheet | None,
@@ -205,25 +285,44 @@ def publish_business(
     *,
     uploader: Uploader | None,
     dry_run: bool,
+    triggers: Sequence[dict[str, Any]] | None = None,
 ) -> list[str]:
-    """Add each new action to the sheet and apply each tick, or list them if dry_run."""
+    """Add each new action to the sheet and apply each tick, or list them if dry_run.
+
+    An action already in the sheet whose words, owner or due date changed,
+    as at the final pass after a live meeting, has its row rewritten.
+    """
     folder = meeting.folder
     day = spoken_day(meeting.date)
     changes: list[str] = []
 
-    for trigger in business_triggers(folder):
+    for trigger in triggers if triggers is not None else business_triggers(folder):
         if trigger["kind"] != "action":
             continue
 
         number = int(trigger["number"])
         path = action_path(folder, number)
         data = json.loads(path.read_text(encoding="utf-8"))
+        owner = owner_name(data["owner"], people)
+        wanted = {
+            "action": data["action"].strip(),
+            "owner": owner,
+            "due": str(data.get("due", "")).strip(),
+        }
+
         if "row_id" in data:
+            if data.get("published", wanted) == wanted or dry_run:
+                continue
+            if sheet is None:
+                raise BusinessError("the sheet is not set up, so actions cannot be updated.")
+            sheet.update_action(str(data["row_id"]), **wanted)
+            data["published"] = wanted
+            _save(path, data)
+            changes.append(f"- **Updated {data['row_id']}:** {wanted['action']}, for {owner}.")
             continue
 
         crop = crop_path(meeting, number)
         has_picture = bool(data.get("crop")) and crop.is_file()
-        owner = owner_name(data["owner"], people)
 
         if dry_run:
             picture = f", with the screenshot {crop}" if has_picture else ""
@@ -253,6 +352,7 @@ def publish_business(
             )
         )
         data["row_id"] = added.id
+        data["published"] = wanted
         _save(path, data)
         changes.append(f"- **Added {added.id}:** {added.action}, for {owner}.")
 

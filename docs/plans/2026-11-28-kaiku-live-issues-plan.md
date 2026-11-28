@@ -442,22 +442,28 @@ the actions reported done are ticked off at the end of the meeting.
 
 ## Phase 11: Live business meetings
 
-- [ ] In live mode, hand each ready `action` trigger to Claude through
+- [x] In live mode, hand each ready `action` trigger to Claude through
       the Phase 5 queue, with a "One action, during the meeting" section
       in `procedure-business.md`, then append its row to the sheet. Each
       `done` trigger goes the same way and ticks its row, with the quote.
       `issue` triggers in a business meeting already go live through
       Phase 5 unchanged.
-- [ ] Write `actions-open.json` once, when the join starts, so a live
+- [x] Write `actions-open.json` once, when the join starts, so a live
       "Kaiku done" can only tick an action that was open before the
       meeting or was added live in it.
-- [ ] At the final pass, match each action and tick to a live one by
+- [x] At the final pass, match each action and tick to a live one by
       speaker and a time within 5 seconds, as Phase 7 does for issues,
       keeping its row ID, so no row is added or ticked twice. Then
       Claude reviews the open actions against the whole transcript as
       Phase 10 does, and the publisher updates any live row the final
       pass rewrote.
-- [ ] Tests: a live action appended once, a live tick, a tick of an ID
+- [x] Decided while building: the final pass matches by trigger kind as
+      well as speaker and time. Each action keeps its `row_id` and what
+      was `published`, and each applied tick is marked, so a rewrite by
+      Claude is put back before checking. Ticks already applied are not
+      checked again, because the action they ticked is no longer open.
+      `kaiku check --business --live <n>` checks one live trigger.
+- [x] Tests: a live action appended once, a live tick, a tick of an ID
       not open at the start rejected, the final pass matching live
       actions and ticks, and the review still ticking an action reported
       done without a trigger.

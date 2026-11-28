@@ -54,7 +54,8 @@ def match_live(found: Sequence[Trigger], live: Sequence[dict[str, Any]]) -> list
         match = None
         for number, entry in sorted(unmatched.items()):
             close = abs(float(entry["at"]) - trigger.at) <= MATCH_SECONDS
-            if entry["speaker"] == trigger.speaker and close:
+            same_kind = entry.get("kind", "issue") == trigger.kind
+            if entry["speaker"] == trigger.speaker and close and same_kind:
                 match = number
                 break
 
@@ -66,7 +67,12 @@ def match_live(found: Sequence[Trigger], live: Sequence[dict[str, Any]]) -> list
         numbered.append(Numbered(match, trigger, live=True, found=True))
 
     for number, entry in unmatched.items():
-        kept = Trigger(speaker=entry["speaker"], at=float(entry["at"]), heard=entry["heard"])
+        kept = Trigger(
+            speaker=entry["speaker"],
+            at=float(entry["at"]),
+            heard=entry["heard"],
+            kind=entry.get("kind", "issue"),
+        )
         numbered.append(Numbered(number, kept, live=True, found=False))
 
     next_number = max((int(entry["number"]) for entry in live), default=0) + 1

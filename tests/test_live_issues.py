@@ -11,6 +11,8 @@ from kaiku.handover import HandoverError, prompt_for_request
 from kaiku.live.issues import LiveIssues
 from kaiku.meeting import Meeting
 from kaiku.settings import DEFAULTS, Settings, load_settings
+from kaiku.sheet import COLUMNS, Sheet
+from tests.test_sheet import FakeWorksheet
 
 
 @pytest.fixture(autouse=True)
@@ -149,3 +151,49 @@ def test_a_request_not_in_the_live_triggers_is_refused(tmp_path: Path) -> None:
 
     with pytest.raises(CheckError, match="live/triggers.json has no request 2"):
         check_live_request(folder, 2)
+
+
+def test_a_live_action_is_handed_over_with_the_business_prompt_and_added(
+    tmp_path: Path,
+) -> None:
+    folder = meeting_folder(tmp_path, [])
+    entries = [{"number": 1, "kind": "action", "frame": None, "frame_size": None}]
+    (folder / "live" / "triggers.json").write_text(json.dumps(entries), encoding="utf-8")
+    (folder / "actions-open.json").write_text("[]", encoding="utf-8")
+    worksheet = FakeWorksheet([list(COLUMNS)])
+    prompts: list[str] = []
+
+    class WritesAnAction:
+        def hand_over(self, folder: Path, turva: Path, prompt: str | None = None) -> None:
+            assert prompt is not None
+            prompts.append(prompt)
+            (folder / "actions").mkdir(exist_ok=True)
+            action = {
+                "number": 1,
+                "action": "Call the bank",
+                "owner": "Bo",
+                "due": "",
+                "raised_by": "Ana",
+                "at": 3.0,
+                "crop": None,
+                "transcript": [{"speaker": "Ana", "at": 3.0, "text": "Kaiku action"}],
+            }
+            (folder / "actions" / "1.json").write_text(json.dumps(action), encoding="utf-8")
+
+    said: list[str] = []
+    issues = LiveIssues(
+        folder,
+        settings(tmp_path),
+        dry_run=False,
+        handover=WritesAnAction(),
+        say=said.append,
+        sheet=Sheet(worksheet),
+    )
+    thread = issues.start()
+    issues.submit(entries[0])
+    issues.finish(thread)
+
+    assert '"One action, during the meeting"' in prompts[0]
+    assert "procedure-business.md" in prompts[0]
+    assert worksheet.rows[1][:3] == ["1", "Call the bank", "Bo"]
+    assert said == ["Live: Wrote to the sheet for trigger 1: - **Added 1:** Call the bank, for Bo."]

@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from kaiku.detect.requests import as_lines, window
-from kaiku.detect.trigger import Trigger, find_triggers
+from kaiku.detect.trigger import Kind, Trigger, find_triggers
 from kaiku.frames import FramesError, extract_frame, frame_path, frame_size
 from kaiku.live.chunks import ChunkError, LiveStream, live_model
 from kaiku.meeting import Meeting, MeetingError, load_meeting
@@ -38,6 +38,7 @@ class LiveTrigger:
     speaker: str
     at: float
     heard: str
+    kind: Kind = "issue"
     ready: bool = False
     entry: dict[str, Any] | None = None
 
@@ -65,7 +66,7 @@ class TriggerBook:
                 continue
 
             number = len(self.triggers) + 1
-            known = LiveTrigger(number, trigger.speaker, trigger.at, trigger.heard)
+            known = LiveTrigger(number, trigger.speaker, trigger.at, trigger.heard, trigger.kind)
             self.triggers.append(known)
             added.append(known)
 
@@ -105,6 +106,7 @@ def entry_for(
         "at": round(trigger.at, 2),
         "speaker": trigger.speaker,
         "heard": trigger.heard,
+        "kind": trigger.kind,
         "frame": str(frame.relative_to(meeting.folder)) if frame is not None else None,
         "frame_size": list(frame_size(frame)) if frame is not None else None,
         "lines": [
@@ -118,6 +120,7 @@ class Listener:
     folder: Path
     settings: Settings
     on_ready: Callable[[dict[str, Any]], None] = lambda entry: None
+    kinds: tuple[Kind, ...] = ("issue",)
     make_model: Callable[[Settings], WhisperModel] = live_model
     say: Callable[[str], None] = print
     streams: dict[str, LiveStream] = field(default_factory=dict)
@@ -166,7 +169,7 @@ class Listener:
 
         transcripts = [self.streams[p.name].transcript() for p in meeting.participants]
         timeline = build_timeline(meeting, transcripts)
-        self.book.update(find_triggers(timeline))
+        self.book.update(find_triggers(timeline, self.kinds))
 
         heard = {
             p.name: self.streams[p.name].next_start + offset_seconds(meeting, p.started_at)

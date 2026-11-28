@@ -59,6 +59,13 @@ def prompt_for_business(folder: Path) -> str:
     return f"Follow procedure-business.md for the meeting folder {folder.resolve()}."
 
 
+def prompt_for_live_business(folder: Path, number: int) -> str:
+    return (
+        'Follow the "One action, during the meeting" section of procedure-business.md '
+        f"for trigger {number} in the meeting folder {folder.resolve()}."
+    )
+
+
 def prompt_for_request(folder: Path, turva: Path, number: int) -> str:
     return (
         'Follow the "One request, during the meeting" section of procedure.md '

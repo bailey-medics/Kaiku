@@ -203,6 +203,12 @@ class Sheet:
         self._set(action_id, "Done on", done_on)
         self._set(action_id, "Evidence", evidence)
 
+    def update_action(self, action_id: str, action: str, owner: str, due: str) -> None:
+        """Rewrite an action's words, owner and due date, as after the final pass."""
+        self._set(action_id, "Action", action)
+        self._set(action_id, "Owner", owner)
+        self._set(action_id, "Due", due)
+
     def add_note(self, action_id: str, note: str) -> None:
         """Add a note to an action's Evidence, leaving its Status alone."""
         row = self._row_of(action_id)

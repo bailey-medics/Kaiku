@@ -208,3 +208,35 @@ def test_a_meeting_nobody_has_joined_yet_is_waited_for(tmp_path: Path) -> None:
 
     assert listener.listen_once() == 0
     assert not (tmp_path / "live").exists()
+
+
+def test_a_business_listener_hears_actions_too(tmp_path: Path) -> None:
+    folder = meeting_folder(tmp_path, 8.0)
+
+    class HearsAnAction(FirstCutHearsARequest):
+        def transcribe(
+            self, audio: str, *, beam_size: int, initial_prompt: str, word_timestamps: bool
+        ) -> tuple[Iterable[WhisperSegment], object]:
+            self.cuts += 1
+            if self.cuts > 1:
+                return iter([]), None
+            words: list[WhisperWord] = [
+                HeardWord(" Kaiku", 0.5, 0.7),
+                HeardWord(" action", 0.8, 1.0),
+            ]
+            return iter([HeardSegment(words)]), None
+
+    ready: list[dict[str, object]] = []
+    listener = Listener(
+        folder,
+        settings(tmp_path, KAIKU_LIVE_CHUNK_SECONDS=3, KAIKU_LIVE_OVERLAP_SECONDS=1),
+        on_ready=ready.append,
+        make_model=lambda _: HearsAnAction(),
+        say=lambda _: None,
+        kinds=("issue", "action", "done"),
+    )
+
+    while listener.listen_once(final=True):
+        pass
+
+    assert [entry["kind"] for entry in ready] == ["action"]

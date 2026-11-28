@@ -76,8 +76,8 @@ Write `ticks.json`, a list with one entry for each open action in
   row for a person to decide, and leaves it open.
 - **`quote` is copied word for word** from the transcript: the words that
   show it is done. `kaiku check` refuses a quote that was not said.
-- **`id` must be in `actions-open.json`.** An action raised in this
-  meeting cannot be ticked in it.
+- **`id` must be in `actions-open.json`**, or, during a live meeting, be
+  the `row_id` of an action added in it.
 
 With nothing finished, write an empty list, `[]`.
 
@@ -86,3 +86,34 @@ With nothing finished, write an empty list, `[]`.
 Run `uv run kaiku check <meeting folder> --business`. If it names a
 problem, fix that file and run it again. Then stop: `kaiku process`
 writes the sheet itself.
+
+## One action, during the meeting
+
+In live mode, `kaiku join` hands over one trigger at a time while the call
+is still going, with a prompt naming the meeting folder and the
+trigger's number, `<n>`. Then:
+
+- **The trigger is in `live/triggers.json`**, the entry whose `number`
+  is `<n>`. Its `lines` run only as far as the call has been transcribed.
+- **For an `action`**, write `actions/<n>.json` as "For each `action`
+  trigger" says. Leave every other file alone.
+- **For a `done`**, add one entry to `ticks.json`, creating it as `[]`
+  first if it is missing, for the action it means, as "What is done"
+  says. The action may be one in `actions-open.json`, or one added
+  during this meeting: its `row_id` is in its `actions/<m>.json`. Keep
+  every entry already there.
+- **Run `uv run kaiku check <meeting folder> --business --live <n>`.**
+  Fix what it names, then stop: `kaiku join` writes the sheet itself.
+
+## After a live meeting
+
+The final pass hands the whole meeting over once more, as at the top of
+this file. Some actions and ticks were written to the sheet during the
+call:
+
+- **An action with a `row_id` is already in the sheet.** Rewrite it from
+  the whole transcript if more was said, and keep `row_id` and
+  `published` exactly as they are. Kaiku updates its row when its words,
+  owner or due date change.
+- **A tick with `"applied": true` is already in the sheet.** Keep it as
+  it is. Add new ticks for anything else the meeting reports done.
