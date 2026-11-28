@@ -3,8 +3,10 @@
 import argparse
 import sys
 from collections.abc import Sequence
+from datetime import date
 from pathlib import Path
 
+from kaiku.clean import RECORDINGS, clean
 from kaiku.detect.check import CheckError, check_meeting
 from kaiku.detect.requests import write_triggers
 from kaiku.detect.trigger import find_triggers
@@ -66,6 +68,20 @@ def _check(folder: Path) -> int:
     return 0
 
 
+def _clean(recordings: Path) -> int:
+    settings = load_settings()
+    deleted = clean(recordings, settings.keep_days, date.today())
+
+    for folder in deleted:
+        print(f"Deleted {folder}")
+    print(
+        f"Deleted {len(deleted)} meeting folder{'' if len(deleted) == 1 else 's'} "
+        f"older than {settings.keep_days} days."
+    )
+
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="kaiku", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -82,6 +98,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     check = commands.add_parser("check", help="Check the requests Claude wrote for a meeting")
     check.add_argument("folder", type=Path)
 
+    tidy = commands.add_parser("clean", help="Delete meeting folders past KAIKU_KEEP_DAYS")
+    tidy.add_argument("--recordings", type=Path, default=RECORDINGS)
+
     args = parser.parse_args(argv)
 
     try:
@@ -89,6 +108,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _process(args.folder, fresh=args.fresh, dry_run=args.dry_run)
         if args.command == "check":
             return _check(args.folder)
+        if args.command == "clean":
+            return _clean(args.recordings)
     except (
         CheckError,
         FramesError,

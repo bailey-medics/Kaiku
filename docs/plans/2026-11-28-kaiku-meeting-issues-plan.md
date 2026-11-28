@@ -327,10 +327,10 @@ Lands in Kaiku, committed straight to `main` with `/cp`.
       Write what came out, and anything that went wrong, into this step.
       Use `--dry-run`: the test call's requests are not real work, so
       they do not belong on Turva.
-- [ ] Add `kaiku clean`, which deletes meeting folders older than the
+- [x] Add `kaiku clean`, which deletes meeting folders older than the
       `KAIKU_KEEP_DAYS` in `.env`, 90 by default, and says what it
       deleted. Phase 10's timer runs it after each meeting.
-- [ ] Add a short `README.md` saying how to record a meeting by hand,
+- [x] Add a short `README.md` saying how to record a meeting by hand,
       fill in `meeting.json`, set up `.env`, and run
       `kaiku process`.
 
