@@ -11,7 +11,7 @@ from pathlib import Path
 from kaiku.clean import RECORDINGS, clean
 from kaiku.detect.check import CheckError, check_live_request, check_meeting
 from kaiku.detect.requests import write_triggers
-from kaiku.detect.trigger import find_triggers
+from kaiku.detect.trigger import KINDS, find_triggers
 from kaiku.frames import Box, FramesError, crop_path, cut_crop, extract_frame, frame_path
 from kaiku.handover import Handover, HandoverError, prompt_for_final
 from kaiku.joiner.browser import record, until_stopped
@@ -22,7 +22,7 @@ from kaiku.live.issues import LiveIssues
 from kaiku.live.listener import Listener, start_listener
 from kaiku.meeting import MeetingError, load_meeting
 from kaiku.publish import PublishError, publish
-from kaiku.settings import Mode, SettingsError, load_settings
+from kaiku.settings import Mode, Purpose, SettingsError, load_settings
 from kaiku.transcribe.timeline import build_timeline
 from kaiku.transcribe.whisper import transcribe_meeting
 
@@ -36,7 +36,7 @@ def _process(folder: Path, *, fresh: bool, dry_run: bool) -> int:
     names = ", ".join(person.name for person in meeting.participants)
     print(f"Meeting on {meeting.date}: {count} {noun} ({names}).")
     screen = meeting.screen.video.name if meeting.screen else "none"
-    print(f"Screen share: {screen}.")
+    print(f"Screen share: {screen}. Purpose: {meeting.purpose}.")
 
     transcripts = transcribe_meeting(meeting, settings, fresh=fresh)
     for transcript in transcripts:
@@ -44,8 +44,10 @@ def _process(folder: Path, *, fresh: bool, dry_run: bool) -> int:
         print(f"Transcribed {transcript.speaker}: {words} word{'' if words == 1 else 's'}.")
 
     timeline = build_timeline(meeting, transcripts)
-    found = find_triggers(timeline)
-    print(f'Found {len(found)} "Kaiku issue" request{"" if len(found) == 1 else "s"}.')
+    found = find_triggers(timeline, KINDS[meeting.purpose])
+    for kind in KINDS[meeting.purpose]:
+        count = sum(1 for trigger in found if trigger.kind == kind)
+        print(f'Found {count} "Kaiku {kind}" request{"" if count == 1 else "s"}.')
 
     live = live_triggers(meeting.folder)
     numbered = match_live(found, live)
@@ -59,7 +61,8 @@ def _process(folder: Path, *, fresh: bool, dry_run: bool) -> int:
         frames.append(frame)
         seen = f"frame {frame.name}" if frame else "no screen shared"
         note = "" if item.found else ", found only during the call, so kept"
-        print(f"  {item.number}. {trigger.at:7.1f}s  {trigger.speaker}, {seen}{note}")
+        what = f"{trigger.kind}, " if meeting.purpose == "business" else ""
+        print(f"  {item.number}. {trigger.at:7.1f}s  {trigger.speaker}, {what}{seen}{note}")
 
     triggers = [item.trigger for item in numbered]
     numbers = [item.number for item in numbered]
@@ -67,6 +70,10 @@ def _process(folder: Path, *, fresh: bool, dry_run: bool) -> int:
     print(f"Wrote {path.name}.")
 
     if not triggers:
+        return 0
+
+    if meeting.purpose == "business":
+        print("Business meetings are not built yet, so nothing is handed over or opened.")
         return 0
 
     kept = published_parts(meeting.folder, numbers)
@@ -136,7 +143,14 @@ def choose_mode(setting: Mode, flag: Mode | None) -> Mode:
     return flag if flag is not None else setting
 
 
-def _join(recordings: Path, hours: float, *, dry_run: bool, mode: Mode | None = None) -> int:
+def _join(
+    recordings: Path,
+    hours: float,
+    *,
+    dry_run: bool,
+    mode: Mode | None = None,
+    purpose: Purpose = "dev",
+) -> int:
     settings = load_settings()
     link = settings.require_room_link()
 
@@ -144,9 +158,10 @@ def _join(recordings: Path, hours: float, *, dry_run: bool, mode: Mode | None = 
 
     now = datetime.now()
     folder = recordings / now.strftime("%Y-%m-%d-%H%M")
-    store = MeetingStore(folder=folder, day=now.date())
+    store = MeetingStore(folder=folder, day=now.date(), purpose=purpose)
 
-    print(f"Joining the room, recording into {folder}. Touch {folder / 'STOP'} to stop.")
+    print(f"Joining the room for a {purpose} meeting, recording into {folder}.")
+    print(f"Touch {folder / 'STOP'} to stop.")
     listening = None
     issues = None
     if live:
@@ -216,6 +231,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     join.add_argument(
         "--dry-run", action="store_true", help="Write the issues into the folder, open none"
     )
+    join.add_argument(
+        "--purpose",
+        choices=["dev", "business"],
+        default="dev",
+        help="What the meeting is for: dev opens Turva issues, business fills the sheet too",
+    )
     timing = join.add_mutually_exclusive_group()
     timing.add_argument(
         "--live",
@@ -244,7 +265,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "clean":
             return _clean(args.recordings)
         if args.command == "join":
-            return _join(args.recordings, args.hours, dry_run=args.dry_run, mode=args.mode)
+            return _join(
+                args.recordings,
+                args.hours,
+                dry_run=args.dry_run,
+                mode=args.mode,
+                purpose=args.purpose,
+            )
     except (
         CheckError,
         ChunkError,

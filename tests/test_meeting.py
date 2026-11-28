@@ -111,3 +111,22 @@ def test_an_empty_participant_list_is_refused(tmp_path: Path) -> None:
 
     with pytest.raises(MeetingError, match="at least one person"):
         load_meeting(write_meeting(tmp_path, data))
+
+
+def test_a_meeting_recorded_before_purposes_reads_as_dev(tmp_path: Path) -> None:
+    assert load_meeting(write_meeting(tmp_path, good())).purpose == "dev"
+
+
+def test_a_business_meeting_reads_as_business(tmp_path: Path) -> None:
+    data = good()
+    data["purpose"] = "business"
+
+    assert load_meeting(write_meeting(tmp_path, data)).purpose == "business"
+
+
+def test_an_unknown_purpose_is_refused_naming_both(tmp_path: Path) -> None:
+    data = good()
+    data["purpose"] = "party"
+
+    with pytest.raises(MeetingError, match="purpose must be dev or business, not 'party'"):
+        load_meeting(write_meeting(tmp_path, data))

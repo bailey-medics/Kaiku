@@ -332,18 +332,18 @@ the actions reported done are ticked off at the end of the meeting.
 
 ## Phase 8: The meeting purpose
 
-- [ ] Add a purpose, `dev` or `business`, as a `Literal` in
+- [x] Add a purpose, `dev` or `business`, as a `Literal` in
       `kaiku/settings.py`. `kaiku join --purpose business` joins the same
       room, `KAIKU_ROOM_LINK`, and the purpose is written into
       `meeting.json`, defaulting to `dev` when it is missing, so every
       meeting recorded before this phase still processes as it did.
-- [ ] Generalise `kaiku/detect/trigger.py`: the word after "Kaiku" comes
+- [x] Generalise `kaiku/detect/trigger.py`: the word after "Kaiku" comes
       from the purpose's list, `issue` for dev, and `issue`, `action` and
       `done` for business, and each trigger records which `kind` it is. The
       loose matching of the name stays exactly as it is.
-- [ ] Take frames and crops for business triggers too, as Phase 1 does
+- [x] Take frames and crops for business triggers too, as Phase 1 does
       for dev ones, and only when a screen was being shared.
-- [ ] Add a `business` recipe to the `justfile` that starts
+- [x] Add a `business` recipe to the `justfile` that starts
       `kaiku join --purpose business` in the background with
       `systemd-run --user --unit kaiku-business`, and returns at once.
       Claude runs it when Mark messages the `kaiku` session to start a
@@ -354,11 +354,11 @@ the actions reported done are ticked off at the end of the meeting.
       No timer until the team settles a time. Allow `just business` and
       `just business-stop` in `.claude/settings.json`, so starting one
       never waits on a permission prompt.
-- [ ] Until Phase 10 lands, a business meeting is recorded and
+- [x] Until Phase 10 lands, a business meeting is recorded and
       transcribed, then `kaiku process` prints that business mode is not
       built yet and stops, opening nothing. This keeps the phase safe on
       `main`.
-- [ ] Tests: the purpose setting and flag, the business room link being
+- [x] Tests: the purpose setting and flag, the business room link being
       the dev one, an
       old `meeting.json` reading as dev, each purpose's trigger words and
       kinds, a meeting with no screen share, and the business fallback.

@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from kaiku.meeting import MANIFEST
+from kaiku.settings import Purpose
 
 SCREEN_SUFFIX = ":s"
 
@@ -36,6 +37,7 @@ class Stream:
 class MeetingStore:
     folder: Path
     day: date
+    purpose: Purpose = "dev"
     streams: dict[str, Stream] = field(default_factory=dict)
 
     def start(self, stream: str, name: str, started_at: str) -> None:
@@ -55,6 +57,7 @@ class MeetingStore:
         screens = [s for s in self.streams.values() if s.id.endswith(SCREEN_SUFFIX)]
         data: dict[str, Any] = {
             "date": self.day.isoformat(),
+            "purpose": self.purpose,
             "participants": [
                 {"name": s.name, "audio": s.file, "started_at": s.started_at} for s in people
             ],

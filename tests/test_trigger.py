@@ -2,7 +2,7 @@
 
 import pytest
 
-from kaiku.detect.trigger import edit_distance, find_triggers
+from kaiku.detect.trigger import KINDS, edit_distance, find_triggers
 from kaiku.transcribe.timeline import TimedWord
 
 
@@ -64,3 +64,36 @@ def test_edit_distance() -> None:
     assert edit_distance("kaiku", "kiku") == 1
     assert edit_distance("kaiku", "kyku") == 2
     assert edit_distance("kaiku", "button") > 2
+
+
+def test_a_dev_meeting_hears_only_issues() -> None:
+    timeline = words("Ana", "Kaiku issue blue Kaiku action call Bo Kaiku done")
+
+    triggers = find_triggers(timeline, KINDS["dev"])
+
+    assert [(t.at, t.kind) for t in triggers] == [(0.0, "issue")]
+
+
+def test_a_business_meeting_hears_issues_actions_and_done() -> None:
+    timeline = words("Ana", "Kaiku issue blue Kaiku action call Bo Kaiku done the contract")
+
+    triggers = find_triggers(timeline, KINDS["business"])
+
+    assert [(t.at, t.kind) for t in triggers] == [(0.0, "issue"), (3.0, "action"), (7.0, "done")]
+
+
+@pytest.mark.parametrize(("said", "kind"), [("actions", "action"), ("done,", "done")])
+def test_the_kind_word_is_matched_loosely_on_case_and_plurals(said: str, kind: str) -> None:
+    triggers = find_triggers(words("Ana", f"Kaiko {said.upper()} now"), KINDS["business"])
+
+    assert [t.kind for t in triggers] == [kind]
+
+
+def test_two_words_run_together_work_for_every_kind() -> None:
+    triggers = find_triggers(words("Ana", "Kai koo action call Bo"), KINDS["business"])
+
+    assert [(t.heard, t.kind) for t in triggers] == [("Kai koo", "action")]
+
+
+def test_without_kinds_only_issues_are_heard_as_before() -> None:
+    assert [t.kind for t in find_triggers(words("Ana", "Kaiku action Kaiku issue"))] == ["issue"]

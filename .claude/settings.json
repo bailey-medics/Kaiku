@@ -8,7 +8,9 @@
       "Bash(git -C ~/github/turva fetch*)",
       "Bash(git -C ~/github/turva grep *)",
       "Bash(git -C ~/github/turva show *)",
-      "Bash(git -C ~/github/turva ls-tree *)"
+      "Bash(git -C ~/github/turva ls-tree *)",
+      "Bash(just business)",
+      "Bash(just business-stop)"
     ],
     "deny": [
       "Edit(~/github/turva/**)",

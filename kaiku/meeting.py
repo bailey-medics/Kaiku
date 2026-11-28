@@ -10,6 +10,8 @@
 
 Each start time must carry a timezone, because the files are lined up by them.
 A meeting with no screen share leaves "screen" out, or sets it to null.
+"purpose" is "dev" or "business", and a meeting recorded before purposes
+existed has none, so it reads as "dev".
 """
 
 import json
@@ -17,6 +19,8 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
+
+from kaiku.settings import PURPOSES, Purpose
 
 MANIFEST = "meeting.json"
 
@@ -44,6 +48,7 @@ class Meeting:
     date: date
     participants: tuple[Participant, ...]
     screen: Screen | None
+    purpose: Purpose = "dev"
 
 
 def _field(data: dict[str, Any], key: str, where: str) -> Any:
@@ -81,6 +86,15 @@ def _media(folder: Path, data: dict[str, Any], key: str, where: str) -> Path:
         raise MeetingError(f"{where}: {key} file {path.name} is not in the folder.")
 
     return path
+
+
+def _purpose(value: Any) -> Purpose:
+    for purpose in PURPOSES:
+        if value == purpose:
+            return purpose
+
+    allowed = " or ".join(PURPOSES)
+    raise MeetingError(f"{MANIFEST}: purpose must be {allowed}, not {value!r}.")
 
 
 def load_meeting(folder: Path) -> Meeting:
@@ -131,4 +145,12 @@ def load_meeting(folder: Path) -> Meeting:
             started_at=_start(screen_data, "screen"),
         )
 
-    return Meeting(folder=folder, date=day, participants=tuple(participants), screen=screen)
+    purpose = _purpose(data.get("purpose", "dev"))
+
+    return Meeting(
+        folder=folder,
+        date=day,
+        participants=tuple(participants),
+        screen=screen,
+        purpose=purpose,
+    )

@@ -70,6 +70,7 @@ def write_triggers(
                 "at": round(trigger.at, 2),
                 "speaker": trigger.speaker,
                 "heard": trigger.heard,
+                "kind": trigger.kind,
                 "frame": str(frame.relative_to(folder)) if frame is not None else None,
                 "frame_size": size,
                 "lines": [

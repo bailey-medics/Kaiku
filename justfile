@@ -43,3 +43,28 @@ timer-remove:
     -systemctl --user disable --now kaiku-join.timer
     rm -f ~/.config/systemd/user/kaiku-join.service ~/.config/systemd/user/kaiku-join.timer
     systemctl --user daemon-reload
+
+
+# Claude runs this when asked to in the kaiku session. In the foreground it
+# would wait on that same session, which the meeting is handed to at the end.
+# Start recording a business meeting in the background, and return at once
+business:
+    systemd-run --user --unit kaiku-business --collect --working-directory="{{justfile_directory()}}" --setenv=PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" "$HOME/.local/bin/uv" run kaiku join --purpose business
+    @echo "Recording the business meeting. 'just business-stop' ends it early; 'journalctl --user -u kaiku-business' shows its progress."
+
+
+# End the business meeting being recorded, as if everyone had left
+business-stop:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if ! systemctl --user is-active --quiet kaiku-business; then
+        echo "No business meeting is being recorded."
+        exit 1
+    fi
+    folder="$(grep -l '"purpose": "business"' recordings/*/meeting.json 2>/dev/null | sort | tail -1 | xargs -r dirname)"
+    if [[ -z "${folder}" ]]; then
+        echo "No business meeting is being recorded."
+        exit 1
+    fi
+    touch "${folder}/STOP"
+    echo "Asked the business meeting in ${folder} to stop."

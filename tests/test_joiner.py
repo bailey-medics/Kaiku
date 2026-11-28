@@ -102,3 +102,14 @@ def test_the_timer_joins_on_fridays_at_13_58_london_time() -> None:
     timer = Path(__file__).resolve().parent.parent / "systemd" / "kaiku-join.timer"
 
     assert "OnCalendar=Fri *-*-* 13:58:00 Europe/London" in timer.read_text(encoding="utf-8")
+
+
+def test_a_business_meeting_writes_its_purpose_and_loads_as_one(tmp_path: Path) -> None:
+    store = MeetingStore(folder=tmp_path, day=date(2026, 12, 4), purpose="business")
+    store.start("abc", "Ana", "2026-12-04T14:00:03.000Z")
+    store.chunk("abc", b64(b"data"))
+
+    data = json.loads((tmp_path / "meeting.json").read_text(encoding="utf-8"))
+
+    assert data["purpose"] == "business"
+    assert load_meeting(tmp_path).purpose == "business"

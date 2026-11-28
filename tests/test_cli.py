@@ -221,3 +221,61 @@ def test_the_final_pass_after_a_live_meeting_updates_rather_than_reopens(
     saved = json.loads((tmp_path / "requests" / "1.json").read_text(encoding="utf-8"))
     assert saved["issue"] == 42
     assert "Matched against the 1 found during the call." in capsys.readouterr().out
+
+
+def test_a_business_meeting_is_transcribed_then_stops_until_it_is_built(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fake_transcribe(meeting: Meeting, settings: Settings, *, fresh: bool) -> list[Transcript]:
+        heard = ["Kaiku", "action", "call", "Bo", "Kaiku", "issue", "blue"]
+        words = tuple(Word(text, i * 0.5, i * 0.5 + 0.3) for i, text in enumerate(heard))
+        return [Transcript(speaker="Ana", model="small.en", words=words)]
+
+    class NoHandover:
+        def hand_over(self, folder: Path, turva: Path, prompt: str | None = None) -> None:
+            raise AssertionError("a business meeting must not be handed over yet")
+
+    monkeypatch.setattr("kaiku.cli.transcribe_meeting", fake_transcribe)
+    monkeypatch.setattr("kaiku.cli.Handover", NoHandover)
+    (tmp_path / "ana.webm").write_bytes(b"audio")
+    manifest = {
+        "date": "2026-12-04",
+        "purpose": "business",
+        "participants": [
+            {"name": "Ana", "audio": "ana.webm", "started_at": "2026-12-04T14:00:00Z"}
+        ],
+    }
+    (tmp_path / "meeting.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    assert main(["process", str(tmp_path)]) == 0
+
+    out = capsys.readouterr().out
+    assert 'Found 1 "Kaiku action" request.' in out
+    assert "Business meetings are not built yet" in out
+    entries = json.loads((tmp_path / "triggers.json").read_text(encoding="utf-8"))
+    assert [e["kind"] for e in entries] == ["action", "issue"]
+
+
+def test_join_records_a_business_meeting_in_the_same_room(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    links: list[str] = []
+    purposes: list[str] = []
+
+    async def nobody(link: str, store: MeetingStore, *, finished: object) -> int:
+        links.append(link)
+        purposes.append(store.purpose)
+        return 0
+
+    monkeypatch.setattr("kaiku.cli.record", nobody)
+    monkeypatch.setenv("KAIKU_ROOM_LINK", "https://example.invalid/?scene=0")
+
+    assert main(["join", "--recordings", str(tmp_path), "--purpose", "business"]) == 0
+    assert links == ["https://example.invalid/?scene=0"]
+    assert purposes == ["business"]
+    assert "for a business meeting" in capsys.readouterr().out
+
+
+def test_join_refuses_an_unknown_purpose() -> None:
+    with pytest.raises(SystemExit):
+        main(["join", "--purpose", "party"])

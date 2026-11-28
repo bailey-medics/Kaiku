@@ -21,6 +21,11 @@ class SettingsError(Exception):
 Mode = Literal["after", "live"]
 MODES: tuple[Mode, ...] = get_args(Mode)
 
+# dev: a paired programming session, whose requests become Turva issues.
+# business: a business meeting, whose actions go to the Google Sheet too.
+Purpose = Literal["dev", "business"]
+PURPOSES: tuple[Purpose, ...] = get_args(Purpose)
+
 
 @dataclass(frozen=True)
 class Settings:
