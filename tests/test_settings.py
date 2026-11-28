@@ -80,3 +80,47 @@ def test_the_example_file_loads(tmp_path: Path) -> None:
     example = Path(__file__).resolve().parent.parent / ".env.example"
 
     assert load_settings(example).issue_repo == "turva-uk/turva"
+
+
+def test_the_mode_and_live_settings_have_defaults(tmp_path: Path) -> None:
+    settings = load_settings(tmp_path / ".env")
+
+    assert settings.mode == "after"
+    assert settings.live_whisper_model == "base.en"
+    assert settings.live_chunk_seconds == 30
+    assert settings.live_overlap_seconds == 10
+    assert settings.live_quiet_seconds == 15
+    assert settings.live_wait_seconds == 90
+
+
+@pytest.mark.parametrize("mode", ["after", "live"])
+def test_each_mode_is_read(tmp_path: Path, mode: str) -> None:
+    env = tmp_path / ".env"
+    env.write_text(f"KAIKU_MODE={mode}\n", encoding="utf-8")
+
+    assert load_settings(env).mode == mode
+
+
+def test_a_bad_mode_is_refused_naming_both(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    env.write_text("KAIKU_MODE=sometimes\n", encoding="utf-8")
+
+    with pytest.raises(SettingsError, match="KAIKU_MODE must be after or live, not 'sometimes'"):
+        load_settings(env)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "KAIKU_LIVE_CHUNK_SECONDS",
+        "KAIKU_LIVE_OVERLAP_SECONDS",
+        "KAIKU_LIVE_QUIET_SECONDS",
+        "KAIKU_LIVE_WAIT_SECONDS",
+    ],
+)
+def test_a_bad_live_number_is_refused_by_name(tmp_path: Path, name: str) -> None:
+    env = tmp_path / ".env"
+    env.write_text(f"{name}=0\n", encoding="utf-8")
+
+    with pytest.raises(SettingsError, match=name):
+        load_settings(env)

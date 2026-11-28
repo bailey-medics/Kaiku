@@ -7,12 +7,19 @@ has a default except the room link, which only `kaiku join` needs.
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal, get_args
 
 from dotenv import dotenv_values
 
 
 class SettingsError(Exception):
     """A setting is missing or malformed. The message names it."""
+
+
+# after: record the meeting, then process it once everyone has left.
+# live: open issues during the call too, then process it as a final pass.
+Mode = Literal["after", "live"]
+MODES: tuple[Mode, ...] = get_args(Mode)
 
 
 @dataclass(frozen=True)
@@ -24,6 +31,12 @@ class Settings:
     whisper_compute_type: str
     whisper_beam_size: int
     keep_days: int
+    mode: Mode
+    live_whisper_model: str
+    live_chunk_seconds: int
+    live_overlap_seconds: int
+    live_quiet_seconds: int
+    live_wait_seconds: int
 
     def require_room_link(self) -> str:
         """The room link, or a SettingsError when it is not set."""
@@ -41,6 +54,12 @@ DEFAULTS: dict[str, str] = {
     "KAIKU_WHISPER_COMPUTE_TYPE": "int8",
     "KAIKU_WHISPER_BEAM_SIZE": "5",
     "KAIKU_KEEP_DAYS": "90",
+    "KAIKU_MODE": "after",
+    "KAIKU_LIVE_WHISPER_MODEL": "base.en",
+    "KAIKU_LIVE_CHUNK_SECONDS": "30",
+    "KAIKU_LIVE_OVERLAP_SECONDS": "10",
+    "KAIKU_LIVE_QUIET_SECONDS": "15",
+    "KAIKU_LIVE_WAIT_SECONDS": "90",
 }
 
 
@@ -64,6 +83,16 @@ def _text(values: dict[str, str], name: str) -> str:
         raise SettingsError(f"{name} is empty.")
 
     return text
+
+
+def _mode(values: dict[str, str]) -> Mode:
+    raw = values["KAIKU_MODE"].strip()
+    for mode in MODES:
+        if raw == mode:
+            return mode
+
+    allowed = " or ".join(MODES)
+    raise SettingsError(f"KAIKU_MODE must be {allowed}, not {raw!r}.")
 
 
 def load_settings(env_file: Path | None = None) -> Settings:
@@ -92,4 +121,10 @@ def load_settings(env_file: Path | None = None) -> Settings:
         whisper_compute_type=_text(values, "KAIKU_WHISPER_COMPUTE_TYPE"),
         whisper_beam_size=_positive_int(values, "KAIKU_WHISPER_BEAM_SIZE"),
         keep_days=_positive_int(values, "KAIKU_KEEP_DAYS"),
+        mode=_mode(values),
+        live_whisper_model=_text(values, "KAIKU_LIVE_WHISPER_MODEL"),
+        live_chunk_seconds=_positive_int(values, "KAIKU_LIVE_CHUNK_SECONDS"),
+        live_overlap_seconds=_positive_int(values, "KAIKU_LIVE_OVERLAP_SECONDS"),
+        live_quiet_seconds=_positive_int(values, "KAIKU_LIVE_QUIET_SECONDS"),
+        live_wait_seconds=_positive_int(values, "KAIKU_LIVE_WAIT_SECONDS"),
     )

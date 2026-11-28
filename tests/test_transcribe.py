@@ -58,6 +58,12 @@ def settings() -> Settings:
         whisper_compute_type="int8",
         whisper_beam_size=3,
         keep_days=90,
+        mode="after",
+        live_whisper_model="tiny.en",
+        live_chunk_seconds=30,
+        live_overlap_seconds=10,
+        live_quiet_seconds=15,
+        live_wait_seconds=90,
     )
 
 

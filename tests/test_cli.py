@@ -5,9 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from kaiku.cli import main
+from kaiku.cli import choose_mode, main
+from kaiku.joiner.store import MeetingStore
 from kaiku.meeting import Meeting
-from kaiku.settings import DEFAULTS, Settings
+from kaiku.settings import DEFAULTS, Mode, Settings
 from kaiku.transcribe.whisper import Transcript, Word
 
 
@@ -74,3 +75,64 @@ def test_process_takes_a_meeting_with_no_screen_share(
 
     assert main(["process", str(tmp_path)]) == 0
     assert "Screen share: none." in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("setting", "flag", "expected"),
+    [
+        ("after", None, "after"),
+        ("live", None, "live"),
+        ("after", "live", "live"),
+        ("live", "after", "after"),
+    ],
+)
+def test_a_flag_overrides_the_mode_setting(
+    setting: Mode, flag: Mode | None, expected: Mode
+) -> None:
+    assert choose_mode(setting, flag) == expected
+
+
+def join_with_nobody(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, argv: list[str], mode: str
+) -> None:
+    async def nobody(link: str, store: MeetingStore, *, finished: object) -> int:
+        return 0
+
+    monkeypatch.setattr("kaiku.cli.record", nobody)
+    monkeypatch.setenv("KAIKU_ROOM_LINK", "https://example.invalid/?scene=0")
+    monkeypatch.setenv("KAIKU_MODE", mode)
+
+    assert main(["join", "--recordings", str(tmp_path), *argv]) == 0
+
+
+@pytest.mark.parametrize(("mode", "argv"), [("live", []), ("after", ["--live"])])
+def test_live_mode_falls_back_to_after_until_it_is_built(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+    argv: list[str],
+) -> None:
+    join_with_nobody(tmp_path, monkeypatch, argv, mode)
+
+    out = capsys.readouterr().out
+    assert "Live mode is not built yet" in out
+    assert "Nobody joined" in out
+
+
+@pytest.mark.parametrize(("mode", "argv"), [("after", []), ("live", ["--after"])])
+def test_after_mode_says_nothing_about_live(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+    argv: list[str],
+) -> None:
+    join_with_nobody(tmp_path, monkeypatch, argv, mode)
+
+    assert "Live mode" not in capsys.readouterr().out
+
+
+def test_live_and_after_cannot_both_be_given(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit):
+        main(["join", "--live", "--after"])

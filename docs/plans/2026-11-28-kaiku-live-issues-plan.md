@@ -168,11 +168,11 @@ the actions reported done are ticked off at the end of the meeting.
 
 ## Phase 2: The mode setting
 
-- [ ] Add `KAIKU_MODE` to `kaiku/settings.py` as a `Literal["after",
+- [x] Add `KAIKU_MODE` to `kaiku/settings.py` as a `Literal["after",
       "live"]`, defaulting to `after`, and to `.env.example` with a line
       saying what each mode does. Any other value fails with a
       `SettingsError` naming the two allowed.
-- [ ] Add the live tuning settings, each a positive number with the
+- [x] Add the live tuning settings, each a positive number with the
       defaults the open questions settle: `KAIKU_LIVE_CHUNK_SECONDS` (30),
       `KAIKU_LIVE_OVERLAP_SECONDS` (10), `KAIKU_LIVE_QUIET_SECONDS` (15)
       and `KAIKU_LIVE_WAIT_SECONDS` (90). They are
@@ -181,14 +181,14 @@ the actions reported done are ticked off at the end of the meeting.
       `KAIKU_LIVE_WHISPER_MODEL` too, defaulting to `base.en`, so the live
       pass can keep up while the final pass keeps the more accurate
       `KAIKU_WHISPER_MODEL`.
-- [ ] Give `kaiku join` a `--live` and an `--after` flag, as a mutually
+- [x] Give `kaiku join` a `--live` and an `--after` flag, as a mutually
       exclusive group, overriding `KAIKU_MODE` for one run. The Friday
       timer passes neither, so it follows `.env`.
-- [ ] In live mode, until Phase 5 lands, `kaiku join` prints that live
+- [x] In live mode, until Phase 5 lands, `kaiku join` prints that live
       mode is not built yet and records in `after` mode. This keeps the
       phase safe on `main`: a `.env` set to `live` early still records
       the meeting.
-- [ ] Tests in `tests/test_settings.py` and `tests/test_cli.py`: the
+- [x] Tests in `tests/test_settings.py` and `tests/test_cli.py`: the
       default, both values, a bad value, the flags overriding the
       setting, and live mode falling back.
 

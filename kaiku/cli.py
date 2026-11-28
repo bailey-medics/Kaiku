@@ -18,7 +18,7 @@ from kaiku.joiner.browser import record, until_stopped
 from kaiku.joiner.store import MeetingStore
 from kaiku.meeting import MeetingError, load_meeting
 from kaiku.publish import PublishError, publish
-from kaiku.settings import SettingsError, load_settings
+from kaiku.settings import Mode, SettingsError, load_settings
 from kaiku.transcribe.timeline import build_timeline
 from kaiku.transcribe.whisper import transcribe_meeting
 
@@ -94,9 +94,18 @@ def _clean(recordings: Path) -> int:
     return 0
 
 
-def _join(recordings: Path, hours: float, *, dry_run: bool) -> int:
+def choose_mode(setting: Mode, flag: Mode | None) -> Mode:
+    """The mode for this run: the flag if one was given, else the setting."""
+    return flag if flag is not None else setting
+
+
+def _join(recordings: Path, hours: float, *, dry_run: bool, mode: Mode | None = None) -> int:
     settings = load_settings()
     link = settings.require_room_link()
+
+    if choose_mode(settings.mode, mode) == "live":
+        print("Live mode is not built yet, so this meeting is processed after the call.")
+
     now = datetime.now()
     folder = recordings / now.strftime("%Y-%m-%d-%H%M")
     store = MeetingStore(folder=folder, day=now.date())
@@ -143,6 +152,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     join.add_argument(
         "--dry-run", action="store_true", help="Write the issues into the folder, open none"
     )
+    timing = join.add_mutually_exclusive_group()
+    timing.add_argument(
+        "--live",
+        dest="mode",
+        action="store_const",
+        const="live",
+        help="Open issues during the call, overriding KAIKU_MODE",
+    )
+    timing.add_argument(
+        "--after",
+        dest="mode",
+        action="store_const",
+        const="after",
+        help="Open issues after the call, overriding KAIKU_MODE",
+    )
 
     args = parser.parse_args(argv)
 
@@ -154,7 +178,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "clean":
             return _clean(args.recordings)
         if args.command == "join":
-            return _join(args.recordings, args.hours, dry_run=args.dry_run)
+            return _join(args.recordings, args.hours, dry_run=args.dry_run, mode=args.mode)
     except (
         CheckError,
         FramesError,
