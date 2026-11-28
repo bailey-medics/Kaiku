@@ -5,6 +5,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from kaiku.detect.check import CheckError, check_meeting
 from kaiku.detect.requests import write_triggers
 from kaiku.detect.trigger import find_triggers
 from kaiku.frames import FramesError, extract_frame, frame_path
@@ -45,6 +46,13 @@ def _process(folder: Path, *, fresh: bool) -> int:
     return 0
 
 
+def _check(folder: Path) -> int:
+    requests = check_meeting(folder)
+    print(f"All {len(requests)} request{'' if len(requests) == 1 else 's'} are good.")
+
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="kaiku", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -55,12 +63,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--fresh", action="store_true", help="Transcribe again, ignoring saved transcripts"
     )
 
+    check = commands.add_parser("check", help="Check the requests Claude wrote for a meeting")
+    check.add_argument("folder", type=Path)
+
     args = parser.parse_args(argv)
 
     try:
         if args.command == "process":
             return _process(args.folder, fresh=args.fresh)
-    except (FramesError, MeetingError, SettingsError) as error:
+        if args.command == "check":
+            return _check(args.folder)
+    except (CheckError, FramesError, MeetingError, SettingsError) as error:
         print(f"kaiku: {error}", file=sys.stderr)
         return 1
 

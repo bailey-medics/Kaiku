@@ -1,0 +1,47 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(/recordings/**)",
+      "Write(/recordings/**)",
+      "Edit(/recordings/**)",
+      "Bash(uv run kaiku check *)",
+      "Bash(git -C ~/github/turva fetch*)",
+      "Bash(git -C ~/github/turva grep *)",
+      "Bash(git -C ~/github/turva show *)",
+      "Bash(git -C ~/github/turva ls-tree *)"
+    ],
+    "deny": [
+      "Edit(~/github/turva/**)",
+      "Write(~/github/turva/**)",
+      "Bash(git -C ~/github/turva push*)",
+      "Bash(git -C ~/github/turva commit*)",
+      "Bash(git -C ~/github/turva checkout*)",
+      "Bash(git -C ~/github/turva switch*)",
+      "Bash(git -C ~/github/turva reset*)"
+    ]
+  },
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/busy.sh set",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/busy.sh clear",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

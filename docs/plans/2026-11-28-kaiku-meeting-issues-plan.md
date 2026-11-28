@@ -236,7 +236,7 @@ which the human installs before the run.
 Lands in Kaiku, committed straight to `main` with `/cp`. Claude reaches
 Kaiku through the Claude Code subscription, as Digest does, not the API.
 
-- [ ] Write `procedure.md`: what Claude does with a meeting folder. For
+- [x] Write `procedure.md`: what Claude does with a meeting folder. For
       each trigger in `triggers.json`: decide where the request and its
       discussion end (there is no closing phrase, as the brief decided);
       look at the frame and say which page of Turva is showing and which
@@ -248,23 +248,23 @@ Kaiku through the Claude Code subscription, as Digest does, not the API.
       the exact transcript lines, the page, the element, the file and
       why. Only the trigger counts: never raise an issue from general
       conversation.
-- [ ] Add `kaiku check <meeting folder>`, which checks every
+- [x] Add `kaiku check <meeting folder>`, which checks every
       `requests/<n>.json` against the shape `procedure.md` sets, and
       names the file and field that is wrong.
-- [ ] Add `.claude/hooks/busy.sh` and wire it in `.claude/settings.json`
+- [x] Add `.claude/hooks/busy.sh` and wire it in `.claude/settings.json`
       as Digest does: a `UserPromptSubmit` hook sets
       `~/.local/state/kaiku/busy` to the time the turn began, and a
       `Stop` hook clears it. Unlike Digest's, it is not gated on an
       environment variable, because the `kaiku` session is started by
       the shared scripts: any turn in a Kaiku session is busy, which is
       what the handover needs to know.
-- [ ] In the same `.claude/settings.json`, allow what the procedure needs
+- [x] In the same `.claude/settings.json`, allow what the procedure needs
       without a prompt, so an unattended run never stops at one:
       `Read(/recordings/**)`, `Write(/recordings/**)`,
       `Bash(uv run kaiku check *)`, and in the Turva checkout only
       `git fetch`, `git grep`, `git show` and `git ls-tree`. Deny any
       other command or write in the Turva checkout.
-- [ ] Tests: `kaiku check` accepts a good request and refuses each missing
+- [x] Tests: `kaiku check` accepts a good request and refuses each missing
       field; `busy.sh set` writes the flag, `busy.sh clear` removes it,
       and both always exit 0 and print nothing.
 
