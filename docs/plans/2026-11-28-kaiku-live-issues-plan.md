@@ -285,7 +285,7 @@ the actions reported done are ticked off at the end of the meeting.
 
 ## Phase 6: Republishing an edited request
 
-- [ ] Give `kaiku/publish` an `update` step, for the final pass in
+- [x] Give `kaiku/publish` an `update` step, for the final pass in
       Phase 7: for a request that already has an `issue` and whose
       content has changed since it was published, rewrite the issue's
       title and body with `gh issue edit`. Save a hash of the published
@@ -294,7 +294,11 @@ the actions reported done are ticked off at the end of the meeting.
       body with `gh issue view --json body` and carrying its image line
       over, because the image lives in the body. Add a line saying the
       issue was updated after the meeting.
-- [ ] Tests: an edited request is republished once, the image line
+- [x] A request published before `published_hash` was kept is left
+      alone, because there is nothing to compare it with. `gh issue edit
+      --attach` appends the picture to the body, so the image line
+      carried over is the `<img>` or `![...]` line in the current body.
+- [x] Tests: an edited request is republished once, the image line
       survives the edit, an unchanged request is not touched, and a
       request with no `issue` is left to the opening step.
 

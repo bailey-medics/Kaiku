@@ -184,3 +184,94 @@ def test_a_dry_run_links_the_crop_or_no_picture(tmp_path: Path) -> None:
 def test_a_failed_create_is_reported(tmp_path: Path) -> None:
     with pytest.raises(PublishError, match="request 1: gh issue create failed: HTTP 403"):
         publish(meeting(tmp_path), "example/turva", dry_run=False, run=FakeGh(fail="create"))
+
+
+IMAGE = '<img width="480" alt="The shared screen" src="https://github.com/user-attachments/1" />'
+
+
+class FakeGhWithBody(FakeGh):
+    """Answers gh issue view with a body holding an attached picture."""
+
+    def __call__(self, command: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        if "view" in command:
+            self.calls.append(list(command))
+            return subprocess.CompletedProcess(command, 0, f"Old body\n\n{IMAGE}\n", "")
+
+        return super().__call__(command)
+
+
+def change(folder: Path, number: int, **values: Any) -> None:
+    path = folder / "requests" / f"{number}.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data.update(values)
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+def test_an_opened_issue_keeps_a_hash_of_what_was_published(tmp_path: Path) -> None:
+    publish(meeting(tmp_path), "example/turva", dry_run=False, run=FakeGh())
+
+    saved = json.loads((tmp_path / "requests" / "1.json").read_text(encoding="utf-8"))
+    assert len(saved["published_hash"]) == 64
+
+
+def test_an_edited_request_is_republished_once_keeping_its_picture(tmp_path: Path) -> None:
+    the_meeting = meeting(tmp_path)
+    publish(the_meeting, "example/turva", dry_run=False, run=FakeGh())
+    change(tmp_path, 1, summary="Ana asked for it to be blue, and Bo for a border.")
+    gh = FakeGhWithBody()
+
+    first = publish(the_meeting, "example/turva", dry_run=False, run=gh)
+    second = publish(the_meeting, "example/turva", dry_run=False, run=gh)
+
+    view, edit = gh.calls
+    assert view[:4] == ["gh", "issue", "view", "42"]
+    assert edit[:4] == ["gh", "issue", "edit", "42"]
+    body = edit[edit.index("--body") + 1]
+    assert body.startswith("Ana asked for it to be blue, and Bo for a border.")
+    assert "updated this issue after the meeting" in body
+    assert body.rstrip().endswith(IMAGE)
+    assert edit[edit.index("--title") + 1] == "Make button 1 blue"
+    assert first == ["https://github.com/example/turva/issues/42"]
+    assert second == []
+
+
+def test_an_unchanged_published_request_is_not_touched(tmp_path: Path) -> None:
+    the_meeting = meeting(tmp_path)
+    publish(the_meeting, "example/turva", dry_run=False, run=FakeGh())
+    gh = FakeGhWithBody()
+
+    assert publish(the_meeting, "example/turva", dry_run=False, run=gh) == []
+    assert gh.calls == []
+
+
+def test_a_request_published_before_hashes_were_kept_is_left_alone(tmp_path: Path) -> None:
+    the_meeting = meeting(tmp_path)
+    change(tmp_path, 1, issue=7, issue_url="https://github.com/example/turva/issues/7")
+    gh = FakeGhWithBody()
+
+    assert publish(the_meeting, "example/turva", dry_run=False, run=gh) == []
+    assert gh.calls == []
+
+
+def test_a_request_with_no_issue_is_opened_not_updated(tmp_path: Path) -> None:
+    gh = FakeGhWithBody()
+
+    publish(meeting(tmp_path), "example/turva", dry_run=False, run=gh)
+
+    assert [call[2] for call in gh.calls] == ["create", "edit"]
+    assert "--attach" in gh.calls[1]
+
+
+def test_a_failed_edit_is_reported(tmp_path: Path) -> None:
+    the_meeting = meeting(tmp_path)
+    publish(the_meeting, "example/turva", dry_run=False, run=FakeGh())
+    change(tmp_path, 1, summary="Something new")
+
+    class FailingEdit(FakeGhWithBody):
+        def __call__(self, command: Sequence[str]) -> subprocess.CompletedProcess[str]:
+            if "edit" in command:
+                return subprocess.CompletedProcess(command, 1, "", "HTTP 404")
+            return super().__call__(command)
+
+    with pytest.raises(PublishError, match="issue 42: gh issue edit failed: HTTP 404"):
+        publish(the_meeting, "example/turva", dry_run=False, run=FailingEdit())

@@ -5,11 +5,17 @@ triage: removing the label accepts an issue, closing it rejects it. Each
 issue's number is saved in its request, so a second run never opens it
 twice. A dry run writes the issues into the meeting folder instead.
 
+A request that changes after its issue was opened, as at the final pass
+after a live meeting, has its issue's title and body rewritten. A hash of
+what was last published is kept in the request, so an unchanged request is
+never edited.
+
 The screenshot is the crop Claude chose, zoomed in on the element, or the
 whole frame when there is no crop. A request said while no screen was
 shared has no screenshot at all.
 """
 
+import hashlib
 import json
 import re
 import subprocess
@@ -96,8 +102,66 @@ def render_body(meeting: Meeting, request: dict[str, Any], *, has_screenshot: bo
 """
 
 
+UPDATED_NOTE = "_Kaiku updated this issue after the meeting, from the whole transcript._"
+
+
 def _save(path: Path, request: dict[str, Any]) -> None:
     path.write_text(json.dumps(request, indent=1), encoding="utf-8")
+
+
+def content_hash(title: str, body: str) -> str:
+    """A hash of an issue's title and body, to tell whether a request has changed."""
+    return hashlib.sha256(f"{title}\n\n{body}".encode()).hexdigest()
+
+
+def image_lines(body: str) -> list[str]:
+    """The lines of an issue's body that show an attached picture."""
+    return [line for line in body.splitlines() if line.lstrip().startswith("![") or "<img" in line]
+
+
+def update_one(
+    meeting: Meeting,
+    trigger: dict[str, Any],
+    repo: str,
+    *,
+    run: Runner = _run,
+) -> str | None:
+    """Rewrite a published request's issue if the request has changed since.
+
+    Returns the issue's link when it was edited, or None when nothing changed.
+    A request published before hashes were kept is left alone.
+    """
+    number = trigger["number"]
+    path = request_path(meeting.folder, number)
+    request = json.loads(path.read_text(encoding="utf-8"))
+    title = request["title"]
+    image = screenshot(meeting, trigger, request)
+    body = render_body(meeting, request, has_screenshot=image is not None)
+    latest = content_hash(title, body)
+
+    if "published_hash" not in request or request["published_hash"] == latest:
+        return None
+
+    issue = str(request["issue"])
+    viewed = run(["gh", "issue", "view", issue, "--repo", repo, "--json", "body", "-q", ".body"])
+    if viewed.returncode != 0:
+        raise PublishError(f"issue {issue}: gh issue view failed: {viewed.stderr.strip()}")
+
+    pictures = "\n".join(image_lines(viewed.stdout))
+    new_body = f"{body}\n{UPDATED_NOTE}\n"
+    if pictures:
+        new_body += f"\n{pictures}\n"
+
+    edited = run(
+        ["gh", "issue", "edit", issue, "--repo", repo, "--title", title, "--body", new_body]
+    )
+    if edited.returncode != 0:
+        raise PublishError(f"issue {issue}: gh issue edit failed: {edited.stderr.strip()}")
+
+    request["published_hash"] = latest
+    _save(path, request)
+
+    return str(request["issue_url"])
 
 
 def publish_one(
@@ -152,6 +216,7 @@ def publish_one(
     issue = int(found.group(1))
     request["issue"] = issue
     request["issue_url"] = created.stdout.strip().splitlines()[-1]
+    request["published_hash"] = content_hash(title, body)
     _save(path, request)
 
     if image is None:
@@ -184,12 +249,21 @@ def publish(
     dry_run: bool,
     run: Runner = _run,
 ) -> list[str]:
-    """Open an issue for each request not yet published, or draft them if dry_run."""
+    """Open an issue for each request not yet published, and update any that changed.
+
+    A dry run drafts every request into the meeting folder instead.
+    """
     triggers = json.loads((meeting.folder / "triggers.json").read_text(encoding="utf-8"))
     done: list[str] = []
 
     for trigger in triggers:
-        result = publish_one(meeting, trigger, repo, dry_run=dry_run, run=run)
+        path = request_path(meeting.folder, trigger["number"])
+        published = "issue" in json.loads(path.read_text(encoding="utf-8"))
+
+        if published and not dry_run:
+            result = update_one(meeting, trigger, repo, run=run)
+        else:
+            result = publish_one(meeting, trigger, repo, dry_run=dry_run, run=run)
         if result is not None:
             done.append(result)
 
