@@ -23,6 +23,7 @@ from kaiku.live.listener import Listener, start_listener
 from kaiku.meeting import MeetingError, load_meeting
 from kaiku.publish import PublishError, publish
 from kaiku.settings import Mode, Purpose, SettingsError, load_settings
+from kaiku.sheet import SheetError, open_sheet, set_up
 from kaiku.transcribe.timeline import build_timeline
 from kaiku.transcribe.whisper import transcribe_meeting
 
@@ -108,6 +109,22 @@ def _speed(folder: Path) -> int:
             f"{person.name}: {speed:.1f} seconds of audio per second of work with "
             f"{settings.live_whisper_model}, so one speaker {verdict}."
         )
+
+    return 0
+
+
+def _sheet_check() -> int:
+    settings = load_settings()
+    sheet = open_sheet(settings)
+    differences = set_up(sheet.worksheet)
+
+    if differences:
+        print("The sheet is not as Kaiku expects:", file=sys.stderr)
+        for difference in differences:
+            print(f"  {difference}", file=sys.stderr)
+        return 1
+
+    print(f"The sheet is ready, with {len(sheet.actions())} actions in it.")
 
     return 0
 
@@ -222,6 +239,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="Check only request N, written during the meeting, against live/triggers.json",
     )
 
+    commands.add_parser(
+        "sheet-check",
+        help="Set up an empty business sheet, or check the one in KAIKU_SHEET_ID",
+    )
+
     tidy = commands.add_parser("clean", help="Delete meeting folders past KAIKU_KEEP_DAYS")
     tidy.add_argument("--recordings", type=Path, default=RECORDINGS)
 
@@ -262,6 +284,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _speed(args.folder)
         if args.command == "check":
             return _check(args.folder, args.live)
+        if args.command == "sheet-check":
+            return _sheet_check()
         if args.command == "clean":
             return _clean(args.recordings)
         if args.command == "join":
@@ -280,6 +304,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         MeetingError,
         PublishError,
         SettingsError,
+        SheetError,
     ) as error:
         print(f"kaiku: {error}", file=sys.stderr)
         return 1

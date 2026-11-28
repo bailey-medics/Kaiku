@@ -365,24 +365,30 @@ the actions reported done are ticked off at the end of the meeting.
 
 ## Phase 9: The Google Sheet
 
-- [ ] Add `kaiku/sheet.py`, using `gspread` with a Google service
+- [x] Add `kaiku/sheet.py`, using `gspread` with a Google service
       account, as the one place Kaiku reads and writes the sheet. It
       reads every action row, appends new rows, and sets a row's Status,
       Done on and Evidence. Settings: `KAIKU_SHEET_ID`, and
       `KAIKU_GOOGLE_KEY` for the key file's path, defaulting to
       `~/.config/kaiku/google-key.json`, which is outside the repository. Add
       `gspread` with `uv add`, and to the words in `cspell.config.json`.
-- [ ] The sheet's columns, in order: ID, Action, Owner, Due, Status,
+- [x] The sheet's columns, in order: ID, Action, Owner, Due, Status,
       Raised on, Raised by, Done on, Evidence, Meeting, Screenshot. Status is one of
       Open, Done or Dropped. Add `kaiku sheet-check`, which writes the
       header and the Status dropdown into an empty sheet, and in a sheet
       that has them, checks they are as expected and names any
       difference.
-- [ ] Owners are written by name. Names are matched to the people in
+- [x] Owners are written by name. Names are matched to the people in
       the call through `~/.config/kaiku/people.json`, a map of each
       speaker's name to the name used in the sheet, kept outside the
       repository because it names real people.
-- [ ] Tests in `tests/test_sheet.py`, with a fake `gspread` worksheet:
+- [x] The people map's path is a setting too, `KAIKU_PEOPLE`, with that
+      default. With no map, owners are written as they were heard. IDs
+      are whole numbers, one more than the highest so far, so a row typed
+      by hand with its own ID does not clash. `kaiku sheet-check` checks
+      the header; gspread cannot read a dropdown back, so it is only
+      written, into an empty sheet.
+- [x] Tests in `tests/test_sheet.py`, with a fake `gspread` worksheet:
       reading rows, appending, ticking a row, a row ID that does not
       exist, and `sheet-check` on an empty sheet, a good one and a wrong
       header. No test reaches Google.

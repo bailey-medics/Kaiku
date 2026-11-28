@@ -19,6 +19,7 @@
     "dotenv",
     "ffmpeg",
     "ffprobe",
+    "gspread",
     "Kaiko",
     "Kaiku",
     "kaiku",

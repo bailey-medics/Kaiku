@@ -42,6 +42,9 @@ class Settings:
     live_overlap_seconds: int
     live_quiet_seconds: int
     live_wait_seconds: int
+    sheet_id: str
+    google_key: Path
+    people: Path
 
     def require_room_link(self) -> str:
         """The room link, or a SettingsError when it is not set."""
@@ -65,6 +68,9 @@ DEFAULTS: dict[str, str] = {
     "KAIKU_LIVE_OVERLAP_SECONDS": "10",
     "KAIKU_LIVE_QUIET_SECONDS": "15",
     "KAIKU_LIVE_WAIT_SECONDS": "90",
+    "KAIKU_SHEET_ID": "",
+    "KAIKU_GOOGLE_KEY": "~/.config/kaiku/google-key.json",
+    "KAIKU_PEOPLE": "~/.config/kaiku/people.json",
 }
 
 
@@ -132,4 +138,7 @@ def load_settings(env_file: Path | None = None) -> Settings:
         live_overlap_seconds=_positive_int(values, "KAIKU_LIVE_OVERLAP_SECONDS"),
         live_quiet_seconds=_positive_int(values, "KAIKU_LIVE_QUIET_SECONDS"),
         live_wait_seconds=_positive_int(values, "KAIKU_LIVE_WAIT_SECONDS"),
+        sheet_id=values["KAIKU_SHEET_ID"].strip(),
+        google_key=Path(_text(values, "KAIKU_GOOGLE_KEY")).expanduser(),
+        people=Path(_text(values, "KAIKU_PEOPLE")).expanduser(),
     )
