@@ -5,7 +5,7 @@ import json
 from datetime import date
 from pathlib import Path
 
-from kaiku.joiner.browser import NO_SHOW, until_stopped
+from kaiku.joiner.browser import EVERYONE_LEFT, NO_SHOW, until_stopped
 from kaiku.joiner.store import MeetingStore, file_name
 from kaiku.meeting import load_meeting
 
@@ -67,4 +67,38 @@ def test_it_leaves_only_if_nobody_ever_came(tmp_path: Path) -> None:
 
     assert not finished(0, 0, NO_SHOW - 1)
     assert finished(0, 0, NO_SHOW)
-    assert not finished(0, 3, NO_SHOW + 60)
+
+    came = until_stopped(tmp_path / "STOP", limit=10 * 3600.0)
+    assert not came(2, 3, NO_SHOW)
+    assert not came(0, 3, NO_SHOW + 60)
+
+
+def test_it_finishes_once_everyone_has_left(tmp_path: Path) -> None:
+    finished = until_stopped(tmp_path / "STOP", limit=10 * 3600.0)
+
+    assert not finished(2, 2, 60.0)
+    assert not finished(0, 2, 61.0)
+    assert not finished(0, 2, 60.0 + EVERYONE_LEFT - 1)
+    assert finished(0, 2, 60.0 + EVERYONE_LEFT)
+
+
+def test_it_does_not_finish_while_a_stream_is_live(tmp_path: Path) -> None:
+    finished = until_stopped(tmp_path / "STOP", limit=10 * 3600.0)
+
+    assert not finished(1, 3, 5000.0)
+    assert not finished(1, 3, 9000.0)
+
+
+def test_a_dropped_connection_that_comes_back_does_not_end_the_meeting(tmp_path: Path) -> None:
+    finished = until_stopped(tmp_path / "STOP", limit=10 * 3600.0)
+
+    assert not finished(1, 1, 100.0)
+    assert not finished(0, 1, 130.0)
+    assert not finished(1, 1, 150.0)
+    assert not finished(0, 1, 150.0 + EVERYONE_LEFT - 1)
+
+
+def test_the_timer_joins_on_fridays_at_13_58_london_time() -> None:
+    timer = Path(__file__).resolve().parent.parent / "systemd" / "kaiku-join.timer"
+
+    assert "OnCalendar=Fri *-*-* 13:58:00 Europe/London" in timer.read_text(encoding="utf-8")

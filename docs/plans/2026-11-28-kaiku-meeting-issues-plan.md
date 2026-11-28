@@ -371,10 +371,10 @@ Lands in Kaiku, committed straight to `main` with `/cp`.
 
 Lands in Kaiku, committed straight to `main` with `/cp`.
 
-- [ ] When everyone else has left the room, close the recorders, finish
+- [x] When everyone else has left the room, close the recorders, finish
       `meeting.json`, close the browser, then run `kaiku process` on the
       folder, which opens the issues, then `kaiku clean`.
-- [ ] Add a systemd user service and timer in `systemd/`: `kaiku-join`,
+- [x] Add a systemd user service and timer in `systemd/`: `kaiku-join`,
       on `OnCalendar=Fri *-*-* 13:58:00 Europe/London`, two minutes
       before the 14:00 session, running `kaiku join` from the checkout.
       Add `just timer-install` and `just timer-remove`, which copy the
@@ -392,9 +392,17 @@ Lands in Kaiku, committed straight to `main` with `/cp`.
       answer here. Then, if it worked and the other two developers have
       agreed to use VDO.Ninja and to be recorded, run
       `just timer-install`.
-- [ ] Tests: the finish is triggered when the last stream ends, and not
+- [x] Tests: the finish is triggered when the last stream ends, and not
       while one is still live; the timer's `OnCalendar` is Friday 13:58
       London time.
+- [x] Found while building: a meeting finishes once no stream has been
+      live for two minutes, so a dropped connection that comes straight
+      back does not end it. `kaiku join --dry-run` passes through to
+      processing, so the test call can be recorded and processed without
+      opening issues on Turva. Phase 9's no-show test was rewritten,
+      because once people have come and gone the meeting now finishes;
+      it still checks that the 45 minute no-show rule does not apply once
+      someone has joined.
 
 ## Decisions
 

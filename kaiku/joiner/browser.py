@@ -16,6 +16,7 @@ from playwright.async_api import async_playwright
 from kaiku.joiner.store import MeetingStore
 
 NO_SHOW = 45 * 60  # leave with nothing recorded if nobody joins within this
+EVERYONE_LEFT = 2 * 60  # once people have come, finish when no stream is live for this
 POLL = 2
 
 # Start a recorder for every live stream not yet being recorded, and say how
@@ -92,12 +93,24 @@ async def record(
 
 
 def until_stopped(stop_file: Path, limit: float) -> Callable[[int, int, float], bool]:
-    """Finish when the stop file appears, at the limit, or when nobody came by NO_SHOW."""
+    """Finish at the stop file or the limit; when nobody came by NO_SHOW; or once
+    everyone who came has left, with no stream live for EVERYONE_LEFT, so a
+    dropped connection that comes straight back does not end the meeting."""
+    last_live = 0.0
 
     def finished(live: int, seen: int, seconds: float) -> bool:
+        nonlocal last_live
+
         if stop_file.exists() or seconds >= limit:
             return True
 
-        return seen == 0 and seconds >= NO_SHOW
+        if live > 0:
+            last_live = seconds
+            return False
+
+        if seen == 0:
+            return seconds >= NO_SHOW
+
+        return seconds - last_live >= EVERYONE_LEFT
 
     return finished

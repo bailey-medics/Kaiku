@@ -1,0 +1,10 @@
+# Two minutes before the Friday 14:00 session, UK time.
+[Unit]
+Description=Kaiku: join the Friday session
+
+[Timer]
+OnCalendar=Fri *-*-* 13:58:00 Europe/London
+Persistent=false
+
+[Install]
+WantedBy=timers.target

@@ -86,7 +86,7 @@ def _clean(recordings: Path) -> int:
     return 0
 
 
-def _join(recordings: Path, hours: float) -> int:
+def _join(recordings: Path, hours: float, *, dry_run: bool) -> int:
     settings = load_settings()
     link = settings.require_room_link()
     now = datetime.now()
@@ -104,7 +104,10 @@ def _join(recordings: Path, hours: float) -> int:
 
     print(f"Recorded {seen} stream{'' if seen == 1 else 's'} into {folder}.")
 
-    return 0
+    result = _process(folder, fresh=False, dry_run=dry_run)
+    _clean(recordings)
+
+    return result
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -129,6 +132,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     join = commands.add_parser("join", help="Join the room in KAIKU_ROOM_LINK and record it")
     join.add_argument("--recordings", type=Path, default=RECORDINGS)
     join.add_argument("--hours", type=float, default=3.0, help="Stop after this long at most")
+    join.add_argument(
+        "--dry-run", action="store_true", help="Write the issues into the folder, open none"
+    )
 
     args = parser.parse_args(argv)
 
@@ -140,7 +146,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "clean":
             return _clean(args.recordings)
         if args.command == "join":
-            return _join(args.recordings, args.hours)
+            return _join(args.recordings, args.hours, dry_run=args.dry_run)
     except (
         CheckError,
         FramesError,

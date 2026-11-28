@@ -27,3 +27,19 @@ lint:
     uv run ruff check
     uv run ruff format --check
     uv run mypy
+
+
+# Install and switch on the Friday timer, which makes the dev box join the call itself
+timer-install:
+    mkdir -p ~/.config/systemd/user
+    cp systemd/kaiku-join.service systemd/kaiku-join.timer ~/.config/systemd/user/
+    systemctl --user daemon-reload
+    systemctl --user enable --now kaiku-join.timer
+    systemctl --user list-timers kaiku-join.timer
+
+
+# Switch off and remove the Friday timer
+timer-remove:
+    -systemctl --user disable --now kaiku-join.timer
+    rm -f ~/.config/systemd/user/kaiku-join.service ~/.config/systemd/user/kaiku-join.timer
+    systemctl --user daemon-reload

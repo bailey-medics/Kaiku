@@ -1,0 +1,14 @@
+# Joins the Friday room, records it, then processes the meeting and opens
+# its issues on Turva. Started by kaiku-join.timer. Installed by
+# `just timer-install`.
+[Unit]
+Description=Kaiku: record the Friday session and raise its issues
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/github/kaiku
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/bin/uv run kaiku join
+TimeoutStartSec=6h
