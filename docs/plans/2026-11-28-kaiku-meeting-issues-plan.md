@@ -338,24 +338,34 @@ Lands in Kaiku, committed straight to `main` with `/cp`.
 
 Lands in Kaiku, committed straight to `main` with `/cp`.
 
-- [ ] In `kaiku/joiner/`, use Playwright to drive Chromium on the dev
+- [x] In `kaiku/joiner/`, use Playwright to drive Chromium on the dev
       box. Add `playwright` as a dependency and a `just browser` recipe
       that runs `uv run playwright install chromium`. The bot opens the
       room link in `KAIKU_ROOM_LINK` as a view-only participant, with no
       camera or microphone of its own.
-- [ ] Record each participant's audio and the screen share with the
+- [x] Record each participant's audio and the screen share with the
       browser's `MediaRecorder`, one recorder per stream, and hand each
       chunk to Python through `page.expose_binding` as it is made, so it
       is written to disk at once. A crashed tab then loses seconds, not
       the meeting, as the brief's risks ask.
-- [ ] Write `meeting.json` in the Phase 1 shape as streams arrive, with
+- [x] Write `meeting.json` in the Phase 1 shape as streams arrive, with
       each file's start time taken when its first chunk lands, and each
       participant's name from VDO.Ninja's label for their stream.
-- [ ] Add `kaiku join`, which joins the configured room. If nobody else
+- [x] Add `kaiku join`, which joins the configured room. If nobody else
       joins within 45 minutes, it leaves and records nothing.
-- [ ] Tests for what runs without a browser: chunks append to the right
+- [x] Tests for what runs without a browser: chunks append to the right
       file, and `meeting.json` gets each start time. Joining a real room
       needs the network and people, so it is checked in Phase 10.
+- [x] Changed while building: the bot drives the Google Chrome already on
+      the box, through Playwright's `chrome` channel, so no `just browser`
+      recipe or Chromium download is needed. `KAIKU_ROOM_LINK` should be
+      the room's view-only scene link, `?scene=0&room=<room>`. A person's
+      name is read from the stream's label where VDO.Ninja exposes one,
+      otherwise the stream id is used, which the Phase 10 call should
+      check; `meeting.json` can be edited by hand to fix a name. The
+      recorder is the one that recorded the test call; `kaiku join`
+      itself was checked against an empty room, where it left with
+      nothing recorded.
 
 ## Phase 10: The bot finishes, hands over, and runs on Fridays
 

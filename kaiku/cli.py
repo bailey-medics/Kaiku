@@ -1,9 +1,11 @@
 """The `kaiku` command."""
 
 import argparse
+import asyncio
+import shutil
 import sys
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 from kaiku.clean import RECORDINGS, clean
@@ -12,6 +14,8 @@ from kaiku.detect.requests import write_triggers
 from kaiku.detect.trigger import find_triggers
 from kaiku.frames import FramesError, extract_frame, frame_path
 from kaiku.handover import Handover, HandoverError
+from kaiku.joiner.browser import record, until_stopped
+from kaiku.joiner.store import MeetingStore
 from kaiku.meeting import MeetingError, load_meeting
 from kaiku.publish import PublishError, publish
 from kaiku.settings import SettingsError, load_settings
@@ -82,6 +86,27 @@ def _clean(recordings: Path) -> int:
     return 0
 
 
+def _join(recordings: Path, hours: float) -> int:
+    settings = load_settings()
+    link = settings.require_room_link()
+    now = datetime.now()
+    folder = recordings / now.strftime("%Y-%m-%d-%H%M")
+    store = MeetingStore(folder=folder, day=now.date())
+
+    print(f"Joining the room, recording into {folder}. Touch {folder / 'STOP'} to stop.")
+    seen = asyncio.run(record(link, store, finished=until_stopped(folder / "STOP", hours * 3600)))
+    (folder / "STOP").unlink(missing_ok=True)
+
+    if seen == 0:
+        shutil.rmtree(folder, ignore_errors=True)
+        print("Nobody joined, so nothing was recorded.")
+        return 0
+
+    print(f"Recorded {seen} stream{'' if seen == 1 else 's'} into {folder}.")
+
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="kaiku", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -101,6 +126,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     tidy = commands.add_parser("clean", help="Delete meeting folders past KAIKU_KEEP_DAYS")
     tidy.add_argument("--recordings", type=Path, default=RECORDINGS)
 
+    join = commands.add_parser("join", help="Join the room in KAIKU_ROOM_LINK and record it")
+    join.add_argument("--recordings", type=Path, default=RECORDINGS)
+    join.add_argument("--hours", type=float, default=3.0, help="Stop after this long at most")
+
     args = parser.parse_args(argv)
 
     try:
@@ -110,6 +139,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _check(args.folder)
         if args.command == "clean":
             return _clean(args.recordings)
+        if args.command == "join":
+            return _join(args.recordings, args.hours)
     except (
         CheckError,
         FramesError,

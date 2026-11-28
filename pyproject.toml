@@ -7,6 +7,7 @@ dependencies = [
     # faster-whisper 1.2 passes metadata_errors, which PyAV 16 and later dropped.
     "av<16",
     "faster-whisper>=1.1",
+    "playwright>=1.49",
     "python-dotenv>=1.0",
 ]
 
