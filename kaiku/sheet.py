@@ -257,6 +257,76 @@ def open_sheet(settings: Settings) -> Sheet:
     return Sheet(worksheet)
 
 
+DRIVE_UPLOAD = "https://www.googleapis.com/upload/drive/v3/files"
+DRIVE_SCOPE = "https://www.googleapis.com/auth/drive"
+
+
+class Uploader(Protocol):
+    def upload(self, path: Path, name: str) -> str: ...
+
+
+@dataclass
+class DriveUploader:
+    """Uploads a screenshot to the Drive folder in KAIKU_DRIVE_FOLDER_ID.
+
+    The folder is on a shared drive, because a service account has no Drive
+    storage of its own, so every call says it supports all drives.
+    """
+
+    key: Path
+    folder_id: str
+
+    def upload(self, path: Path, name: str) -> str:
+        """Upload a PNG and return a link to it."""
+        from google.auth.exceptions import GoogleAuthError
+        from google.auth.transport.requests import AuthorizedSession
+        from google.oauth2.service_account import Credentials
+        from requests import RequestException
+
+        metadata = {"name": name, "parents": [self.folder_id]}
+        boundary = "kaiku-screenshot"
+        body = (
+            (
+                f"--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"
+                f"{json.dumps(metadata)}\r\n--{boundary}\r\nContent-Type: image/png\r\n\r\n"
+            ).encode()
+            + path.read_bytes()
+            + f"\r\n--{boundary}--\r\n".encode()
+        )
+
+        try:
+            credentials = Credentials.from_service_account_file(  # type: ignore[no-untyped-call]
+                str(self.key), scopes=[DRIVE_SCOPE]
+            )
+            session = AuthorizedSession(credentials)  # type: ignore[no-untyped-call]
+            response = session.post(
+                DRIVE_UPLOAD,
+                params={"uploadType": "multipart", "supportsAllDrives": "true", "fields": "id"},
+                data=body,
+                headers={"Content-Type": f"multipart/related; boundary={boundary}"},
+                timeout=60,
+            )
+        except (GoogleAuthError, RequestException, OSError, ValueError) as error:
+            raise SheetError(f"could not upload {path.name} to Drive: {error}") from None
+
+        if response.status_code != 200:
+            raise SheetError(f"Drive refused {path.name}: {response.status_code} {response.text}")
+
+        file_id = response.json().get("id")
+        if not isinstance(file_id, str):
+            raise SheetError(f"Drive did not say where {path.name} went.")
+
+        return f"https://drive.google.com/file/d/{file_id}/view"
+
+
+def drive_uploader(settings: Settings) -> DriveUploader | None:
+    """The uploader for KAIKU_DRIVE_FOLDER_ID, or None when no folder is set."""
+    if not settings.drive_folder_id:
+        return None
+
+    return DriveUploader(key=settings.google_key, folder_id=settings.drive_folder_id)
+
+
 def load_people(path: Path) -> dict[str, str]:
     """The map of each speaker's name in the call to their name in the sheet."""
     if not path.is_file():

@@ -164,3 +164,12 @@ def test_a_null_crop_passes_with_or_without_a_frame(tmp_path: Path) -> None:
 def test_a_folder_with_no_triggers_file_is_refused(tmp_path: Path) -> None:
     with pytest.raises(CheckError, match="no triggers.json"):
         check_meeting(tmp_path)
+
+
+def test_only_issue_triggers_need_a_request(tmp_path: Path) -> None:
+    entries = [{"number": 1, "kind": "issue"}, {"number": 2, "kind": "action"}]
+    (tmp_path / "triggers.json").write_text(json.dumps(entries), encoding="utf-8")
+    (tmp_path / "requests").mkdir()
+    (tmp_path / "requests" / "1.json").write_text(json.dumps(good(1)), encoding="utf-8")
+
+    assert [r["number"] for r in check_meeting(tmp_path)] == [1]

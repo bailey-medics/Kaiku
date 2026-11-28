@@ -65,6 +65,7 @@ def settings() -> Settings:
         live_quiet_seconds=15,
         live_wait_seconds=90,
         sheet_id="",
+        drive_folder_id="",
         google_key=Path("/nowhere/key.json"),
         people=Path("/nowhere/people.json"),
     )

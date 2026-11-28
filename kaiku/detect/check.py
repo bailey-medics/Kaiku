@@ -159,7 +159,7 @@ def check_live_request(folder: Path, number: int) -> dict[str, Any]:
 
 
 def check_meeting(folder: Path) -> list[dict[str, Any]]:
-    """Check there is a good request for every trigger in triggers.json."""
+    """Check there is a good request for every "Kaiku issue" in triggers.json."""
     triggers_file = folder / TRIGGERS_FILE
     if not triggers_file.is_file():
         raise CheckError(f"{folder} has no {TRIGGERS_FILE}. Run kaiku process first.")
@@ -167,7 +167,10 @@ def check_meeting(folder: Path) -> list[dict[str, Any]]:
     triggers = json.loads(triggers_file.read_text(encoding="utf-8"))
     requests: list[dict[str, Any]] = []
 
+    # A business meeting's actions are checked by kaiku.business instead.
     for trigger in triggers:
+        if trigger.get("kind", "issue") != "issue":
+            continue
         number = trigger["number"]
         requests.append(check_request(request_path(folder, number), number, _frame(trigger)))
 

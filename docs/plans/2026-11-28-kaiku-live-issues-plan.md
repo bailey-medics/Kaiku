@@ -395,14 +395,14 @@ the actions reported done are ticked off at the end of the meeting.
 
 ## Phase 10: Business meetings fill the sheet
 
-- [ ] A business meeting's `issue` triggers go through the dev path,
+- [x] A business meeting's `issue` triggers go through the dev path,
       `procedure.md` and the issue publisher, unchanged. Its `action` and
       `done` triggers then go to Claude in a second handover, so each
       procedure stays about one thing.
-- [ ] Before the business handover, `kaiku process` writes `actions-open.json`
+- [x] Before the business handover, `kaiku process` writes `actions-open.json`
       into the meeting folder: every Open row from the sheet. Then the
       prompt names `procedure-business.md` instead of `procedure.md`.
-- [ ] Write `procedure-business.md`. For each `action` trigger, Claude
+- [x] Write `procedure-business.md`. For each `action` trigger, Claude
       writes `actions/<n>.json`: the action, the owner (one of the
       people in `people.json`, or "unknown"), the due date if one was
       said, and the lines it came from. For each `done` trigger, and for
@@ -411,10 +411,10 @@ the actions reported done are ticked off at the end of the meeting.
       exact quote that shows it is done. An action that is unclear is
       not ticked. It is listed in `ticks.json` as `unsure`, with the
       quote, so a person can decide.
-- [ ] Extend `kaiku check` for business meetings: every action has the
+- [x] Extend `kaiku check` for business meetings: every action has the
       fields, every tick names an ID in `actions-open.json`, and every
       quote appears word for word in the transcript.
-- [ ] Add the business publisher: append each new action as an Open
+- [x] Add the business publisher: append each new action as an Open
       row, set each ticked row to Done with its date and quote, and add
       the `unsure` ones to that row's Evidence as a note without
       changing its Status. Each action's row ID is saved in its request,
@@ -425,7 +425,15 @@ the actions reported done are ticked off at the end of the meeting.
       An action without one leaves the column empty. The upload goes in
       `kaiku/sheet.py`, using the Drive API through the same service
       account.
-- [ ] Tests: a business meeting's issue triggers taking the dev path,
+- [x] Decided while building: the business handover runs whenever
+      actions were raised or any are open, even with no trigger, so
+      actions reported done without "Kaiku done" are still caught. A dry
+      run that cannot reach the sheet reads no open actions rather than
+      fail, so a test call works before the Google set-up. Drive takes a
+      `multipart/related` upload, so the body is built by hand rather
+      than with `requests`' form upload. An action's crop is checked and
+      widened as a request's is.
+- [x] Tests: a business meeting's issue triggers taking the dev path,
       the two handovers in order, the Drive upload with a fake client,
       `actions-open.json` from a fake sheet, the business prompt,
       the check rejecting an unknown ID or a quote not in the transcript,

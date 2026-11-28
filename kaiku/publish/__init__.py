@@ -257,6 +257,9 @@ def publish(
     done: list[str] = []
 
     for trigger in triggers:
+        if trigger.get("kind", "issue") != "issue":
+            continue
+
         path = request_path(meeting.folder, trigger["number"])
         published = "issue" in json.loads(path.read_text(encoding="utf-8"))
 

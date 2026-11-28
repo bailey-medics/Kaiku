@@ -7,23 +7,32 @@ import sys
 from collections.abc import Sequence
 from datetime import date, datetime
 from pathlib import Path
+from typing import Any
 
+from kaiku.business import (
+    CHANGES,
+    BusinessError,
+    business_triggers,
+    check_business,
+    publish_business,
+    write_open_actions,
+)
 from kaiku.clean import RECORDINGS, clean
 from kaiku.detect.check import CheckError, check_live_request, check_meeting
 from kaiku.detect.requests import write_triggers
 from kaiku.detect.trigger import KINDS, find_triggers
 from kaiku.frames import Box, FramesError, crop_path, cut_crop, extract_frame, frame_path
-from kaiku.handover import Handover, HandoverError, prompt_for_final
+from kaiku.handover import Handover, HandoverError, prompt_for_business, prompt_for_final
 from kaiku.joiner.browser import record, until_stopped
 from kaiku.joiner.store import MeetingStore
 from kaiku.live.chunks import ChunkError, live_model, measure_speed
 from kaiku.live.final import live_triggers, match_live, published_parts, restore_published
 from kaiku.live.issues import LiveIssues
 from kaiku.live.listener import Listener, start_listener
-from kaiku.meeting import MeetingError, load_meeting
+from kaiku.meeting import Meeting, MeetingError, load_meeting
 from kaiku.publish import PublishError, publish
-from kaiku.settings import Mode, Purpose, SettingsError, load_settings
-from kaiku.sheet import SheetError, open_sheet, set_up
+from kaiku.settings import Mode, Purpose, Settings, SettingsError, load_settings
+from kaiku.sheet import Sheet, SheetError, drive_uploader, load_people, open_sheet, set_up
 from kaiku.transcribe.timeline import build_timeline
 from kaiku.transcribe.whisper import transcribe_meeting
 
@@ -70,31 +79,98 @@ def _process(folder: Path, *, fresh: bool, dry_run: bool) -> int:
     path = write_triggers(meeting.folder, triggers, timeline, frames, numbers)
     print(f"Wrote {path.name}.")
 
-    if not triggers:
-        return 0
+    frame_of = dict(zip(numbers, frames, strict=True))
+
+    if any(trigger.kind == "issue" for trigger in triggers):
+        _hand_over_issues(meeting, settings, numbers, frame_of, live=bool(live), dry_run=dry_run)
 
     if meeting.purpose == "business":
-        print("Business meetings are not built yet, so nothing is handed over or opened.")
-        return 0
+        _hand_over_business(meeting, settings, frame_of, dry_run=dry_run)
 
+    return 0
+
+
+def _cut_crops(
+    meeting: Meeting, items: list[dict[str, Any]], frame_of: dict[int, Path | None]
+) -> None:
+    """Cut each request's or action's crop from its frame, where it has both."""
+    for item in items:
+        number = int(item["number"])
+        crop = item.get("crop")
+        frame = frame_of.get(number)
+        if crop and frame is not None:
+            box = Box(x=crop["x"], y=crop["y"], width=crop["width"], height=crop["height"])
+            cut_crop(frame, box, crop_path(meeting, number))
+
+
+def _hand_over_issues(
+    meeting: Meeting,
+    settings: Settings,
+    numbers: list[int],
+    frame_of: dict[int, Path | None],
+    *,
+    live: bool,
+    dry_run: bool,
+) -> None:
     kept = published_parts(meeting.folder, numbers)
     prompt = prompt_for_final(meeting.folder, settings.turva_path) if live else None
-    print("Handing the meeting to Claude in the kaiku session.")
+    print('Handing the "Kaiku issue" requests to Claude in the kaiku session.')
     Handover().hand_over(meeting.folder, settings.turva_path, prompt)
     restore_published(meeting.folder, kept)
     requests = check_meeting(meeting.folder)
     print(f"Claude wrote {len(requests)} good request{'' if len(requests) == 1 else 's'}.")
 
-    for request, frame in zip(requests, frames, strict=True):
-        crop = request.get("crop")
-        if crop and frame is not None:
-            box = Box(x=crop["x"], y=crop["y"], width=crop["width"], height=crop["height"])
-            cut_crop(frame, box, crop_path(meeting, int(request["number"])))
+    _cut_crops(meeting, requests, frame_of)
 
     for done in publish(meeting, settings.issue_repo, dry_run=dry_run):
         print(f"  {'Drafted' if dry_run else 'Published'} {done}")
 
-    return 0
+
+def _open_sheet_for(settings: Settings, *, dry_run: bool) -> Sheet | None:
+    """The sheet, or None in a dry run that cannot reach it, which then reads no open actions."""
+    try:
+        return open_sheet(settings)
+    except SheetError as error:
+        if not dry_run:
+            raise
+        print(f"The sheet is not reachable, so no open actions are read: {error}")
+        return None
+
+
+def _hand_over_business(
+    meeting: Meeting,
+    settings: Settings,
+    frame_of: dict[int, Path | None],
+    *,
+    dry_run: bool,
+) -> None:
+    sheet = _open_sheet_for(settings, dry_run=dry_run)
+    open_actions = sheet.open_actions() if sheet is not None else []
+    raised = business_triggers(meeting.folder)
+
+    if not raised and not open_actions:
+        print("No actions were raised, and none are open, so the sheet is left as it is.")
+        return
+
+    write_open_actions(meeting.folder, open_actions)
+    print(
+        f"Handing the actions, and {len(open_actions)} open ones, to Claude in the kaiku session."
+    )
+    Handover().hand_over(meeting.folder, settings.turva_path, prompt_for_business(meeting.folder))
+
+    people = load_people(settings.people)
+    actions, ticks = check_business(meeting.folder, people)
+    action_count = f"{len(actions)} action{'' if len(actions) == 1 else 's'}"
+    tick_count = f"{len(ticks)} tick{'' if len(ticks) == 1 else 's'}"
+    print(f"Claude wrote {action_count} and {tick_count}.")
+
+    _cut_crops(meeting, actions, frame_of)
+
+    uploader = drive_uploader(settings)
+    for change in publish_business(meeting, sheet, people, uploader=uploader, dry_run=dry_run):
+        print(f"  {change}")
+    if dry_run:
+        print(f"Wrote the changes into {CHANGES} instead of the sheet.")
 
 
 def _speed(folder: Path) -> int:
@@ -129,7 +205,13 @@ def _sheet_check() -> int:
     return 0
 
 
-def _check(folder: Path, live: int | None = None) -> int:
+def _check(folder: Path, live: int | None = None, *, business: bool = False) -> int:
+    if business:
+        settings = load_settings()
+        actions, ticks = check_business(folder, load_people(settings.people))
+        print(f"All {len(actions)} actions and {len(ticks)} ticks are good.")
+        return 0
+
     if live is not None:
         check_live_request(folder, live)
         print(f"Request {live} is good.")
@@ -238,6 +320,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="N",
         help="Check only request N, written during the meeting, against live/triggers.json",
     )
+    check.add_argument(
+        "--business",
+        action="store_true",
+        help="Check the actions and ticks of a business meeting instead",
+    )
 
     commands.add_parser(
         "sheet-check",
@@ -283,7 +370,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "speed":
             return _speed(args.folder)
         if args.command == "check":
-            return _check(args.folder, args.live)
+            return _check(args.folder, args.live, business=args.business)
         if args.command == "sheet-check":
             return _sheet_check()
         if args.command == "clean":
@@ -297,6 +384,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 purpose=args.purpose,
             )
     except (
+        BusinessError,
         CheckError,
         ChunkError,
         FramesError,

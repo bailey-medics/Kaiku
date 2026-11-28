@@ -9,7 +9,7 @@ request you write.
 ## What is in the meeting folder
 
 - **`triggers.json`** - one entry for each time someone said "Kaiku
-  issue": its `number`, the meeting time `at` in seconds, the `speaker`,
+  issue": its `number`, its `kind`, the meeting time `at` in seconds, the `speaker`,
   what Whisper `heard`, the `frame` from the screen share at that moment
   and its `frame_size` in pixels, as `[width, height]`, and the `lines`
   of conversation from the trigger up to the next one. When no screen
@@ -18,6 +18,11 @@ request you write.
   one. Look at it.
 
 Recordings and transcripts are in the folder too. Leave them alone.
+
+In a business meeting, `triggers.json` also holds entries whose `kind` is
+`action` or `done`. Leave those alone: `procedure-business.md` covers
+them, in a handover of their own. Follow this procedure only for the
+entries whose `kind` is `issue`, or which have no `kind`.
 
 ## For each trigger
 

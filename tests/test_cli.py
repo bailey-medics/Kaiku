@@ -15,7 +15,9 @@ from kaiku.live.listener import Listener
 from kaiku.meeting import Meeting
 from kaiku.publish import publish
 from kaiku.settings import DEFAULTS, Mode, Settings
-from kaiku.transcribe.whisper import Transcript, Word
+from kaiku.sheet import COLUMNS, Sheet
+from kaiku.transcribe.whisper import Transcript, Word, save_transcript
+from tests.test_sheet import FakeWorksheet
 
 
 @pytest.fixture(autouse=True)
@@ -223,20 +225,70 @@ def test_the_final_pass_after_a_live_meeting_updates_rather_than_reopens(
     assert "Matched against the 1 found during the call." in capsys.readouterr().out
 
 
-def test_a_business_meeting_is_transcribed_then_stops_until_it_is_built(
+def test_a_business_meeting_hands_over_issues_then_actions_and_fills_the_sheet(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def fake_transcribe(meeting: Meeting, settings: Settings, *, fresh: bool) -> list[Transcript]:
-        heard = ["Kaiku", "action", "call", "Bo", "Kaiku", "issue", "blue"]
-        words = tuple(Word(text, i * 0.5, i * 0.5 + 0.3) for i, text in enumerate(heard))
-        return [Transcript(speaker="Ana", model="small.en", words=words)]
+    said = "Kaiku action for Bo call the bank Kaiku issue make it blue the contract went off"
 
-    class NoHandover:
+    def fake_transcribe(meeting: Meeting, settings: Settings, *, fresh: bool) -> list[Transcript]:
+        words = tuple(Word(text, i * 0.5, i * 0.5 + 0.3) for i, text in enumerate(said.split()))
+        transcript = Transcript(speaker="Ana", model="small.en", words=words)
+        save_transcript(transcript, tmp_path / "transcripts" / "ana.json")
+        return [transcript]
+
+    prompts: list[str | None] = []
+
+    class FakeClaude:
         def hand_over(self, folder: Path, turva: Path, prompt: str | None = None) -> None:
-            raise AssertionError("a business meeting must not be handed over yet")
+            prompts.append(prompt)
+            entries = json.loads((folder / "triggers.json").read_text(encoding="utf-8"))
+            if prompt is None:  # procedure.md, for the "Kaiku issue" requests
+                (folder / "requests").mkdir(exist_ok=True)
+                for entry in entries:
+                    if entry["kind"] == "issue":
+                        request: dict[str, object] = {f: f"the {f}" for f in TEXT_FIELDS}
+                        request.update(
+                            number=entry["number"],
+                            at=entry["at"],
+                            ends_at=entry["at"],
+                            crop=None,
+                            transcript=[{"speaker": "Ana", "at": entry["at"], "text": "make"}],
+                        )
+                        path = folder / "requests" / f"{entry['number']}.json"
+                        path.write_text(json.dumps(request), encoding="utf-8")
+                return
+
+            (folder / "actions").mkdir(exist_ok=True)
+            for entry in entries:
+                if entry["kind"] == "action":
+                    action = {
+                        "number": entry["number"],
+                        "action": "Call the bank",
+                        "owner": "Bo",
+                        "due": "",
+                        "raised_by": "Ana",
+                        "at": entry["at"],
+                        "crop": None,
+                        "transcript": [{"speaker": "Ana", "at": entry["at"], "text": "call"}],
+                    }
+                    path = folder / "actions" / f"{entry['number']}.json"
+                    path.write_text(json.dumps(action), encoding="utf-8")
+            ticks = [{"id": "1", "status": "done", "quote": "the contract went off"}]
+            (folder / "ticks.json").write_text(json.dumps(ticks), encoding="utf-8")
+
+    worksheet = FakeWorksheet([list(COLUMNS), ["1", "Send the contract", "Ana", "", "Open"]])
+    opened: list[str] = []
+
+    def fake_publish(meeting: Meeting, repo: str, *, dry_run: bool) -> list[str]:
+        opened.append(meeting.folder.name)
+        return []
 
     monkeypatch.setattr("kaiku.cli.transcribe_meeting", fake_transcribe)
-    monkeypatch.setattr("kaiku.cli.Handover", NoHandover)
+    monkeypatch.setattr("kaiku.cli.Handover", FakeClaude)
+    monkeypatch.setattr("kaiku.cli.publish", fake_publish)
+    monkeypatch.setattr("kaiku.cli.open_sheet", lambda settings: Sheet(worksheet))
+    monkeypatch.setattr("kaiku.cli.drive_uploader", lambda settings: None)
+    monkeypatch.setenv("KAIKU_PEOPLE", str(tmp_path / "no-people.json"))
     (tmp_path / "ana.webm").write_bytes(b"audio")
     manifest = {
         "date": "2026-12-04",
@@ -249,11 +301,14 @@ def test_a_business_meeting_is_transcribed_then_stops_until_it_is_built(
 
     assert main(["process", str(tmp_path)]) == 0
 
+    assert prompts[0] is None
+    assert prompts[1] is not None and "procedure-business.md" in prompts[1]
+    assert opened == [tmp_path.name]
+    assert worksheet.rows[1][COLUMNS.index("Status")] == "Done"
+    assert worksheet.rows[2][:3] == ["2", "Call the bank", "Bo"]
     out = capsys.readouterr().out
     assert 'Found 1 "Kaiku action" request.' in out
-    assert "Business meetings are not built yet" in out
-    entries = json.loads((tmp_path / "triggers.json").read_text(encoding="utf-8"))
-    assert [e["kind"] for e in entries] == ["action", "issue"]
+    assert "Claude wrote 1 action and 1 tick." in out
 
 
 def test_join_records_a_business_meeting_in_the_same_room(
