@@ -22,7 +22,8 @@ class TimedWord:
 def meeting_start(meeting: Meeting) -> datetime:
     """The earliest start time among the participants and the screen share."""
     starts = [person.started_at for person in meeting.participants]
-    starts.append(meeting.screen.started_at)
+    if meeting.screen is not None:
+        starts.append(meeting.screen.started_at)
 
     return min(starts)
 

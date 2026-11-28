@@ -21,10 +21,14 @@ def good(number: int) -> dict[str, Any]:
     return request
 
 
-def folder_with(tmp_path: Path, requests: dict[int, Any], triggers: int = 1) -> Path:
-    (tmp_path / "triggers.json").write_text(
-        json.dumps([{"number": n} for n in range(1, triggers + 1)]), encoding="utf-8"
-    )
+def folder_with(
+    tmp_path: Path,
+    requests: dict[int, Any],
+    triggers: int = 1,
+    frame_size: list[int] | None = None,
+) -> Path:
+    entries = [{"number": n, "frame_size": frame_size} for n in range(1, triggers + 1)]
+    (tmp_path / "triggers.json").write_text(json.dumps(entries), encoding="utf-8")
     (tmp_path / "requests").mkdir()
     for number, request in requests.items():
         (tmp_path / "requests" / f"{number}.json").write_text(json.dumps(request), encoding="utf-8")
@@ -81,6 +85,80 @@ def test_bad_json_is_refused(tmp_path: Path) -> None:
 
     with pytest.raises(CheckError, match="not valid JSON"):
         check_meeting(folder)
+
+
+def with_crop(x: int, y: int, width: int, height: int) -> dict[str, Any]:
+    request = good(1)
+    request["crop"] = {"x": x, "y": y, "width": width, "height": height}
+
+    return request
+
+
+def test_a_big_crop_inside_the_frame_is_kept_as_it_is(tmp_path: Path) -> None:
+    folder = folder_with(tmp_path, {1: with_crop(100, 50, 600, 400)}, frame_size=[1536, 752])
+
+    (request,) = check_meeting(folder)
+
+    assert request["crop"] == {"x": 100, "y": 50, "width": 600, "height": 400}
+
+
+def test_a_small_crop_is_widened_about_its_centre_and_saved(tmp_path: Path) -> None:
+    folder = folder_with(tmp_path, {1: with_crop(700, 300, 100, 40)}, frame_size=[1536, 752])
+
+    (request,) = check_meeting(folder)
+
+    widened = {"x": 510, "y": 160, "width": 480, "height": 320}
+    assert request["crop"] == widened
+    saved = json.loads((folder / "requests" / "1.json").read_text(encoding="utf-8"))
+    assert saved["crop"] == widened
+
+
+def test_a_small_crop_in_a_corner_is_widened_but_stays_inside(tmp_path: Path) -> None:
+    folder = folder_with(tmp_path, {1: with_crop(1500, 730, 30, 20)}, frame_size=[1536, 752])
+
+    (request,) = check_meeting(folder)
+
+    assert request["crop"] == {"x": 1056, "y": 432, "width": 480, "height": 320}
+
+
+def test_a_crop_in_a_frame_smaller_than_the_minimum_is_the_whole_frame(tmp_path: Path) -> None:
+    folder = folder_with(tmp_path, {1: with_crop(10, 10, 50, 50)}, frame_size=[400, 300])
+
+    (request,) = check_meeting(folder)
+
+    assert request["crop"] == {"x": 0, "y": 0, "width": 400, "height": 300}
+
+
+@pytest.mark.parametrize(
+    "box", [(-1, 0, 500, 400), (0, 0, 1537, 400), (1200, 500, 400, 300), (10, 10, 0, 50)]
+)
+def test_a_crop_outside_the_frame_is_refused(
+    tmp_path: Path, box: tuple[int, int, int, int]
+) -> None:
+    folder = folder_with(tmp_path, {1: with_crop(*box)}, frame_size=[1536, 752])
+
+    with pytest.raises(CheckError, match="crop must lie inside the 1536 by 752 frame"):
+        check_meeting(folder)
+
+
+def test_a_crop_that_is_not_whole_numbers_is_refused(tmp_path: Path) -> None:
+    request = good(1)
+    request["crop"] = {"x": 1.5, "y": 0, "width": 500, "height": 400}
+
+    with pytest.raises(CheckError, match="whole numbers"):
+        check_meeting(folder_with(tmp_path, {1: request}, frame_size=[1536, 752]))
+
+
+def test_a_crop_with_no_screen_shared_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(CheckError, match="no screen was shared"):
+        check_meeting(folder_with(tmp_path, {1: with_crop(0, 0, 500, 400)}))
+
+
+def test_a_null_crop_passes_with_or_without_a_frame(tmp_path: Path) -> None:
+    request = good(1)
+    request["crop"] = None
+
+    assert check_meeting(folder_with(tmp_path, {1: request}, frame_size=[1536, 752]))
 
 
 def test_a_folder_with_no_triggers_file_is_refused(tmp_path: Path) -> None:

@@ -1,6 +1,7 @@
 """Tests for kaiku.detect.requests, which writes triggers.json."""
 
 import json
+import struct
 from pathlib import Path
 
 from kaiku.detect.requests import as_lines, write_triggers
@@ -32,15 +33,37 @@ def test_words_become_one_line_per_turn() -> None:
     ]
 
 
+def png(path: Path, width: int, height: int) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    header = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR"
+    path.write_bytes(header + struct.pack(">II", width, height) + b"\x08\x02\x00\x00\x00")
+
+    return path
+
+
 def test_each_window_stops_at_the_next_trigger(tmp_path: Path) -> None:
     triggers = [Trigger("Ana", 1.0, "Kaiku"), Trigger("Ana", 6.0, "Kaiku")]
-    frames = [tmp_path / "frames" / "1.png", tmp_path / "frames" / "2.png"]
+    frames: list[Path | None] = [
+        png(tmp_path / "frames" / "1.png", 1536, 752),
+        png(tmp_path / "frames" / "2.png", 1536, 752),
+    ]
 
     path = write_triggers(tmp_path, triggers, TIMELINE, frames)
 
     first, second = json.loads(path.read_text(encoding="utf-8"))
     assert first["number"] == 1
     assert first["frame"] == "frames/1.png"
+    assert first["frame_size"] == [1536, 752]
     assert [line["text"] for line in first["lines"]] == ["Kaiku issue, bigger", "agreed"]
     assert second["speaker"] == "Ana"
     assert [line["text"] for line in second["lines"]] == ["Kaiku issue, red"]
+
+
+def test_a_trigger_with_no_screen_share_has_a_null_frame(tmp_path: Path) -> None:
+    triggers = [Trigger("Ana", 1.0, "Kaiku")]
+
+    path = write_triggers(tmp_path, triggers, TIMELINE, [None])
+
+    (entry,) = json.loads(path.read_text(encoding="utf-8"))
+    assert entry["frame"] is None
+    assert entry["frame_size"] is None

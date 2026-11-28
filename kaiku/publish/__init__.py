@@ -4,6 +4,10 @@ GitHub issues have no draft state, so the Kaiku label marks them until
 triage: removing the label accepts an issue, closing it rejects it. Each
 issue's number is saved in its request, so a second run never opens it
 twice. A dry run writes the issues into the meeting folder instead.
+
+The screenshot is the crop Claude chose, zoomed in on the element, or the
+whole frame when there is no crop. A request said while no screen was
+shared has no screenshot at all.
 """
 
 import json
@@ -16,6 +20,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from kaiku.detect.check import request_path
+from kaiku.frames import crop_path
 from kaiku.meeting import Meeting
 from kaiku.transcribe.timeline import meeting_start
 
@@ -38,11 +43,36 @@ def spoken_at(meeting: Meeting, at: float) -> datetime:
     return (meeting_start(meeting) + timedelta(seconds=at)).astimezone(LONDON)
 
 
-def render_body(meeting: Meeting, request: dict[str, Any]) -> str:
+def screenshot(meeting: Meeting, trigger: dict[str, Any], request: dict[str, Any]) -> Path | None:
+    """The image an issue carries: the crop, else the whole frame, else none."""
+    crop = crop_path(meeting, int(trigger["number"]))
+    if request.get("crop") and crop.is_file():
+        return crop
+
+    if trigger.get("frame"):
+        return meeting.folder / str(trigger["frame"])
+
+    return None
+
+
+def caption(meeting: Meeting, request: dict[str, Any], image: Path) -> str:
+    if image == crop_path(meeting, int(request["number"])):
+        return f"The shared screen when the request was made, zoomed in on {request['element']}"
+
+    return "The shared screen when the request was made"
+
+
+def render_body(meeting: Meeting, request: dict[str, Any], *, has_screenshot: bool = True) -> str:
     when = spoken_at(meeting, float(request["at"]))
     transcript = "\n".join(
         f"- **{line['speaker']}** ({float(line['at']):.0f}s): {line['text']}"
         for line in request["transcript"]
+    )
+
+    note = (
+        "The screenshot below is the shared screen at the moment of the request.\n"
+        if has_screenshot
+        else ""
     )
 
     return f"""{request["summary"]}
@@ -61,8 +91,7 @@ def render_body(meeting: Meeting, request: dict[str, Any]) -> str:
 
 </details>
 
-The screenshot below is the shared screen at the moment of the request.
-This issue was raised by Kaiku. It is a draft until triage: remove the
+{note}This issue was raised by Kaiku. It is a draft until triage: remove the
 `{LABEL}` label to accept it, or close it to reject it.
 """
 
@@ -87,13 +116,14 @@ def publish(
         path = request_path(meeting.folder, number)
         request = json.loads(path.read_text(encoding="utf-8"))
         title = request["title"]
-        body = render_body(meeting, request)
-        frame = meeting.folder / trigger["frame"]
+        image = screenshot(meeting, trigger, request)
+        body = render_body(meeting, request, has_screenshot=image is not None)
 
         if dry_run:
             draft = meeting.folder / "issues" / f"{number}.md"
             draft.parent.mkdir(parents=True, exist_ok=True)
-            draft.write_text(f"# {title}\n\n{body}\n![Screenshot]({frame})\n", encoding="utf-8")
+            picture = f"\n![{caption(meeting, request, image)}]({image})\n" if image else ""
+            draft.write_text(f"# {title}\n\n{body}{picture}", encoding="utf-8")
             done.append(str(draft))
             continue
 
@@ -126,6 +156,10 @@ def publish(
         request["issue_url"] = created.stdout.strip().splitlines()[-1]
         _save(path, request)
 
+        if image is None:
+            done.append(request["issue_url"])
+            continue
+
         attached = run(
             [
                 "gh",
@@ -135,7 +169,7 @@ def publish(
                 "--repo",
                 repo,
                 "--attach",
-                f"{frame}#The shared screen when the request was made",
+                f"{image}#{caption(meeting, request, image)}",
             ]
         )
         if attached.returncode != 0:

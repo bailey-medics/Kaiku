@@ -35,20 +35,21 @@ def request(number: int) -> dict[str, Any]:
     return data
 
 
-def meeting(folder: Path, requests: int = 1) -> Meeting:
+def meeting(folder: Path, requests: int = 1, *, screen: bool = True) -> Meeting:
     (folder / "frames").mkdir()
     (folder / "requests").mkdir()
     triggers = []
     for n in range(1, requests + 1):
-        (folder / "frames" / f"{n}.png").write_bytes(b"png")
         (folder / "requests" / f"{n}.json").write_text(json.dumps(request(n)), encoding="utf-8")
-        triggers.append({"number": n, "frame": f"frames/{n}.png"})
+        if screen:
+            (folder / "frames" / f"{n}.png").write_bytes(b"png")
+        triggers.append({"number": n, "frame": f"frames/{n}.png" if screen else None})
     (folder / "triggers.json").write_text(json.dumps(triggers), encoding="utf-8")
 
     ana = Participant("Ana", folder / "ana.webm", START)
-    screen = Screen(folder / "screen.webm", START)
+    shared = Screen(folder / "screen.webm", START) if screen else None
 
-    return Meeting(folder=folder, date=date(2026, 12, 4), participants=(ana,), screen=screen)
+    return Meeting(folder=folder, date=date(2026, 12, 4), participants=(ana,), screen=shared)
 
 
 class FakeGh:
@@ -131,6 +132,53 @@ def test_a_dry_run_writes_drafts_and_calls_no_gh(tmp_path: Path) -> None:
         .read_text(encoding="utf-8")
         .startswith("# Make button 2 blue")
     )
+
+
+def add_crop(folder: Path, number: int) -> None:
+    path = folder / "requests" / f"{number}.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["crop"] = {"x": 0, "y": 0, "width": 480, "height": 320}
+    path.write_text(json.dumps(data), encoding="utf-8")
+    (folder / "frames" / f"{number}-crop.png").write_bytes(b"png")
+
+
+def test_a_request_with_a_crop_attaches_the_crop_with_its_caption(tmp_path: Path) -> None:
+    the_meeting = meeting(tmp_path)
+    add_crop(tmp_path, 1)
+    gh = FakeGh()
+
+    publish(the_meeting, "example/turva", dry_run=False, run=gh)
+
+    attach = gh.calls[1][gh.calls[1].index("--attach") + 1]
+    crop = str(tmp_path / "frames" / "1-crop.png")
+    assert attach == f"{crop}#The shared screen when the request was made, zoomed in on the element"
+
+
+def test_a_request_said_with_no_screen_shared_has_no_screenshot(tmp_path: Path) -> None:
+    gh = FakeGh()
+
+    done = publish(meeting(tmp_path, screen=False), "example/turva", dry_run=False, run=gh)
+
+    (create,) = gh.calls
+    assert create[:3] == ["gh", "issue", "create"]
+    assert "screenshot" not in create[create.index("--body") + 1]
+    assert done == ["https://github.com/example/turva/issues/42"]
+
+
+def test_a_dry_run_links_the_crop_or_no_picture(tmp_path: Path) -> None:
+    with_crop = tmp_path / "with"
+    without = tmp_path / "without"
+    with_crop.mkdir()
+    without.mkdir()
+    first = meeting(with_crop)
+    add_crop(with_crop, 1)
+
+    publish(first, "example/turva", dry_run=True, run=FakeGh())
+    publish(meeting(without, screen=False), "example/turva", dry_run=True, run=FakeGh())
+
+    draft = (with_crop / "issues" / "1.md").read_text(encoding="utf-8")
+    assert f"]({with_crop / 'frames' / '1-crop.png'})" in draft
+    assert "![" not in (without / "issues" / "1.md").read_text(encoding="utf-8")
 
 
 def test_a_failed_create_is_reported(tmp_path: Path) -> None:

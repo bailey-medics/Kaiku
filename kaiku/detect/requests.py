@@ -1,10 +1,12 @@
 """triggers.json: everything Claude needs about each "Kaiku issue", in one file."""
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from kaiku.detect.trigger import Trigger
+from kaiku.frames import frame_size
 from kaiku.transcribe.timeline import TimedWord
 
 TRIGGERS_FILE = "triggers.json"
@@ -41,21 +43,30 @@ def as_lines(words: list[TimedWord]) -> list[Line]:
 
 
 def write_triggers(
-    folder: Path, triggers: list[Trigger], timeline: list[TimedWord], frames: list[Path]
+    folder: Path,
+    triggers: list[Trigger],
+    timeline: list[TimedWord],
+    frames: Sequence[Path | None],
 ) -> Path:
-    """Write triggers.json, with each window stopping at the next trigger."""
+    """Write triggers.json, with each window stopping at the next trigger.
+
+    A trigger said while no screen was shared has a null frame and frame_size.
+    """
     entries = []
 
     for number, trigger in enumerate(triggers, start=1):
         stop = triggers[number].at if number < len(triggers) else None
         lines = as_lines(window(timeline, trigger.at, stop))
+        frame = frames[number - 1]
+        size = list(frame_size(frame)) if frame is not None else None
         entries.append(
             {
                 "number": number,
                 "at": round(trigger.at, 2),
                 "speaker": trigger.speaker,
                 "heard": trigger.heard,
-                "frame": str(frames[number - 1].relative_to(folder)),
+                "frame": str(frame.relative_to(folder)) if frame is not None else None,
+                "frame_size": size,
                 "lines": [
                     {"speaker": line.speaker, "at": round(line.at, 2), "text": line.text}
                     for line in lines

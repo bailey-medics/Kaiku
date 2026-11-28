@@ -9,6 +9,7 @@
     }
 
 Each start time must carry a timezone, because the files are lined up by them.
+A meeting with no screen share leaves "screen" out, or sets it to null.
 """
 
 import json
@@ -42,7 +43,7 @@ class Meeting:
     folder: Path
     date: date
     participants: tuple[Participant, ...]
-    screen: Screen
+    screen: Screen | None
 
 
 def _field(data: dict[str, Any], key: str, where: str) -> Any:
@@ -119,13 +120,15 @@ def load_meeting(folder: Path) -> Meeting:
             )
         )
 
-    screen_data = _field(data, "screen", MANIFEST)
-    if not isinstance(screen_data, dict):
-        raise MeetingError(f"{MANIFEST}: screen must be an object.")
+    screen: Screen | None = None
+    screen_data = data.get("screen")
+    if screen_data is not None:
+        if not isinstance(screen_data, dict):
+            raise MeetingError(f"{MANIFEST}: screen must be an object.")
 
-    screen = Screen(
-        video=_media(folder, screen_data, "video", "screen"),
-        started_at=_start(screen_data, "screen"),
-    )
+        screen = Screen(
+            video=_media(folder, screen_data, "video", "screen"),
+            started_at=_start(screen_data, "screen"),
+        )
 
     return Meeting(folder=folder, date=day, participants=tuple(participants), screen=screen)

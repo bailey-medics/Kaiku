@@ -42,4 +42,13 @@ def test_meeting_time_starts_at_the_earliest_file_the_screen_included() -> None:
     timeline = build_timeline(the_meeting, [ana])
 
     assert timeline[0].at == 2.5
+    assert the_meeting.screen is not None
     assert offset_seconds(the_meeting, the_meeting.screen.started_at) == 0.0
+
+
+def test_a_meeting_with_no_screen_share_starts_at_the_earliest_person() -> None:
+    with_screen = meeting(ana_after=2.0, bo_after=4.0, screen_after=0.0)
+    the_meeting = Meeting(with_screen.folder, with_screen.date, with_screen.participants, None)
+    ana = Transcript("Ana", "tiny.en", (Word("hello", 0.5, 0.9),))
+
+    assert build_timeline(the_meeting, [ana])[0].at == 0.5

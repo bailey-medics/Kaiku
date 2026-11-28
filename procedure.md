@@ -10,9 +10,12 @@ request you write.
 
 - **`triggers.json`** - one entry for each time someone said "Kaiku
   issue": its `number`, the meeting time `at` in seconds, the `speaker`,
-  what Whisper `heard`, the `frame` from the screen share at that moment,
-  and the `lines` of conversation from the trigger up to the next one.
-- **`frames/<n>.png`** - the screen share at each trigger. Look at it.
+  what Whisper `heard`, the `frame` from the screen share at that moment
+  and its `frame_size` in pixels, as `[width, height]`, and the `lines`
+  of conversation from the trigger up to the next one. When no screen
+  was being shared, `frame` and `frame_size` are `null`.
+- **`frames/<n>.png`** - the screen share at each trigger, when there is
+  one. Look at it.
 
 Recordings and transcripts are in the folder too. Leave them alone.
 
@@ -28,14 +31,23 @@ Recordings and transcripts are in the folder too. Leave them alone.
 3. **Look at the frame.** Say which page of Turva is showing and which
    element the request is about, and what in the picture tells you. The
    mouse pointer does not show in the frame, so rely on what was said,
-   such as the page's or the element's name.
-4. **Find the file in Turva.** Run `git -C <Turva checkout> fetch` once
+   such as the page's or the element's name. When `frame` is `null`, no
+   screen was shared: work out the page and the element from what was
+   said only, and say so in `seen`.
+4. **Crop the frame.** Give a `crop` around the element the request is
+   about, as `{"x", "y", "width", "height"}` in the frame's own pixels,
+   with `x` and `y` its top left corner. Leave some of the page around
+   the element, so a reader can see where it sits. The box must lie
+   inside `frame_size`. `kaiku check` widens a small box, so do not pad
+   it out yourself. Where you cannot place the element, or `frame` is
+   `null`, write `"crop": null` and say why in `seen`.
+5. **Find the file in Turva.** Run `git -C <Turva checkout> fetch` once
    per meeting, then search Turva's `main` only, whatever branch the
    checkout is on: `git -C <Turva checkout> grep -n <text> origin/main`,
    `git -C <Turva checkout> show origin/main:<path>` and
    `git -C <Turva checkout> ls-tree -r --name-only origin/main`. Never
    change anything in the Turva checkout.
-5. **Write `requests/<n>.json`**, where `<n>` is the trigger's number,
+6. **Write `requests/<n>.json`**, where `<n>` is the trigger's number,
    in exactly this shape:
 
    ```json
@@ -52,6 +64,7 @@ Recordings and transcripts are in the folder too. Leave them alone.
      "page": "Hazard list",
      "element": "The add button, top right",
      "seen": "The page heading reads Hazard list, and Ana named the add button.",
+     "crop": {"x": 1180, "y": 90, "width": 320, "height": 160},
      "file": "frontend/src/components/AddButton.tsx",
      "component": "AddButton",
      "reason": "The add button on the hazard list is this component."
@@ -61,7 +74,8 @@ Recordings and transcripts are in the folder too. Leave them alone.
    `transcript` holds the exact lines, copied from `triggers.json`, from
    the trigger to where the request ends. Where you cannot tell the
    page, the element or the file, write `"unknown"` and say why in
-   `seen` or `reason`.
+   `seen` or `reason`. The issue shows the crop, or the whole frame when
+   `crop` is `null`, or no picture when no screen was shared.
 
 ## When every request is written
 

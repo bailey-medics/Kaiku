@@ -50,3 +50,27 @@ def test_process_reports_a_bad_folder_and_fails(
 ) -> None:
     assert main(["process", str(tmp_path)]) == 1
     assert "no meeting.json" in capsys.readouterr().err
+
+
+def test_process_takes_a_meeting_with_no_screen_share(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fake_transcribe(meeting: Meeting, settings: Settings, *, fresh: bool) -> list[Transcript]:
+        return [Transcript(speaker="Ana", model="tiny.en", words=(Word("Hello", 0.0, 0.4),))]
+
+    monkeypatch.setattr("kaiku.cli.transcribe_meeting", fake_transcribe)
+    (tmp_path / "ana.webm").write_bytes(b"audio")
+    (tmp_path / "meeting.json").write_text(
+        json.dumps(
+            {
+                "date": "2026-12-04",
+                "participants": [
+                    {"name": "Ana", "audio": "ana.webm", "started_at": "2026-12-04T14:00:03Z"}
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert main(["process", str(tmp_path)]) == 0
+    assert "Screen share: none." in capsys.readouterr().out

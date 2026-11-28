@@ -34,6 +34,7 @@ def test_a_good_folder_loads(tmp_path: Path) -> None:
     assert [person.name for person in meeting.participants] == ["Ana"]
     assert meeting.participants[0].audio == tmp_path / "ana.webm"
     assert meeting.participants[0].started_at.utcoffset() is not None
+    assert meeting.screen is not None
     assert meeting.screen.video == tmp_path / "screen.webm"
 
 
@@ -42,13 +43,24 @@ def test_a_folder_with_no_manifest_is_refused(tmp_path: Path) -> None:
         load_meeting(tmp_path)
 
 
-@pytest.mark.parametrize("key", ["date", "participants", "screen"])
+@pytest.mark.parametrize("key", ["date", "participants"])
 def test_each_missing_top_level_field_is_named(tmp_path: Path, key: str) -> None:
     data = good()
     del data[key]
 
     with pytest.raises(MeetingError, match=f"{key} is missing"):
         load_meeting(write_meeting(tmp_path, data))
+
+
+@pytest.mark.parametrize("screen", ["missing", None])
+def test_a_meeting_with_no_screen_share_loads(tmp_path: Path, screen: str | None) -> None:
+    data = good()
+    if screen == "missing":
+        del data["screen"]
+    else:
+        data["screen"] = None
+
+    assert load_meeting(write_meeting(tmp_path, data)).screen is None
 
 
 @pytest.mark.parametrize("key", ["name", "audio", "started_at"])

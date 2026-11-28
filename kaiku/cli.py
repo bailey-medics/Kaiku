@@ -12,7 +12,7 @@ from kaiku.clean import RECORDINGS, clean
 from kaiku.detect.check import CheckError, check_meeting
 from kaiku.detect.requests import write_triggers
 from kaiku.detect.trigger import find_triggers
-from kaiku.frames import FramesError, extract_frame, frame_path
+from kaiku.frames import Box, FramesError, crop_path, cut_crop, extract_frame, frame_path
 from kaiku.handover import Handover, HandoverError
 from kaiku.joiner.browser import record, until_stopped
 from kaiku.joiner.store import MeetingStore
@@ -31,7 +31,8 @@ def _process(folder: Path, *, fresh: bool, dry_run: bool) -> int:
     noun = "participant" if count == 1 else "participants"
     names = ", ".join(person.name for person in meeting.participants)
     print(f"Meeting on {meeting.date}: {count} {noun} ({names}).")
-    print(f"Screen share: {meeting.screen.video.name}.")
+    screen = meeting.screen.video.name if meeting.screen else "none"
+    print(f"Screen share: {screen}.")
 
     transcripts = transcribe_meeting(meeting, settings, fresh=fresh)
     for transcript in transcripts:
@@ -42,11 +43,12 @@ def _process(folder: Path, *, fresh: bool, dry_run: bool) -> int:
     triggers = find_triggers(timeline)
     print(f'Found {len(triggers)} "Kaiku issue" request{"" if len(triggers) == 1 else "s"}.')
 
-    frames: list[Path] = []
+    frames: list[Path | None] = []
     for number, trigger in enumerate(triggers, start=1):
         frame = extract_frame(meeting, trigger.at, frame_path(meeting, number))
         frames.append(frame)
-        print(f"  {number}. {trigger.at:7.1f}s  {trigger.speaker}, frame {frame.name}")
+        seen = f"frame {frame.name}" if frame else "no screen shared"
+        print(f"  {number}. {trigger.at:7.1f}s  {trigger.speaker}, {seen}")
 
     path = write_triggers(meeting.folder, triggers, timeline, frames)
     print(f"Wrote {path.name}.")
@@ -58,6 +60,12 @@ def _process(folder: Path, *, fresh: bool, dry_run: bool) -> int:
     Handover().hand_over(meeting.folder, settings.turva_path)
     requests = check_meeting(meeting.folder)
     print(f"Claude wrote {len(requests)} good request{'' if len(requests) == 1 else 's'}.")
+
+    for request, frame in zip(requests, frames, strict=True):
+        crop = request.get("crop")
+        if crop and frame is not None:
+            box = Box(x=crop["x"], y=crop["y"], width=crop["width"], height=crop["height"])
+            cut_crop(frame, box, crop_path(meeting, int(request["number"])))
 
     for done in publish(meeting, settings.issue_repo, dry_run=dry_run):
         print(f"  {'Drafted' if dry_run else 'Opened'} {done}")
