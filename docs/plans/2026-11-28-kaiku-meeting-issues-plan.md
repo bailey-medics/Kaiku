@@ -272,22 +272,25 @@ Kaiku through the Claude Code subscription, as Digest does, not the API.
 
 Lands in Kaiku, committed straight to `main` with `/cp`.
 
-- [ ] Add the handover to `kaiku process`, after the frames, following
+- [x] Add the handover to `kaiku process`, after the frames, following
       `scripts/digest-run` in Digest: wait until the `kaiku` tmux
       session's busy flag is clear, type `/clear`, then type a prompt to
       follow `procedure.md` for the meeting folder, with
       `tmux send-keys`. Wait for the flag to be set, then cleared. Treat
       a flag older than six hours as left over from a crash.
-- [ ] `/clear` wipes the conversation in the `kaiku` session, which is
+- [x] `/clear` wipes the conversation in the `kaiku` session, which is
       also where Kaiku is developed. So if a person is working there,
       wait up to 60 minutes, as Digest does, then stop and say the
       meeting was not processed. Running `kaiku process` again later
       picks it up.
-- [ ] Start the `kaiku` session first if it is not running, with
-      `just -g claude-session`'s script, so Remote Control shows it.
-- [ ] After Claude finishes, run `kaiku check`, and stop with its message
+- [x] Start the `kaiku` session first if it is not running, so Remote
+      Control shows it. Changed while building: it is started as the boot
+      script starts it, `tmux new-session -d` running `claude --continue
+      --remote-control kaiku`, because `just -g claude-session`'s script
+      attaches to the session, which needs a terminal.
+- [x] After Claude finishes, run `kaiku check`, and stop with its message
       if a request is malformed.
-- [ ] Tests run against a stand-in `tmux` on the path: nothing is typed
+- [x] Tests run against a stand-in `tmux` on the path: nothing is typed
       while the flag is set; `/clear` comes before the prompt; a stale
       flag is ignored; the wait gives up after its limit.
 

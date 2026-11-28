@@ -9,6 +9,7 @@ from kaiku.detect.check import CheckError, check_meeting
 from kaiku.detect.requests import write_triggers
 from kaiku.detect.trigger import find_triggers
 from kaiku.frames import FramesError, extract_frame, frame_path
+from kaiku.handover import Handover, HandoverError
 from kaiku.meeting import MeetingError, load_meeting
 from kaiku.settings import SettingsError, load_settings
 from kaiku.transcribe.timeline import build_timeline
@@ -43,6 +44,14 @@ def _process(folder: Path, *, fresh: bool) -> int:
     path = write_triggers(meeting.folder, triggers, timeline, frames)
     print(f"Wrote {path.name}.")
 
+    if not triggers:
+        return 0
+
+    print("Handing the meeting to Claude in the kaiku session.")
+    Handover().hand_over(meeting.folder, settings.turva_path)
+    requests = check_meeting(meeting.folder)
+    print(f"Claude wrote {len(requests)} good request{'' if len(requests) == 1 else 's'}.")
+
     return 0
 
 
@@ -73,7 +82,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _process(args.folder, fresh=args.fresh)
         if args.command == "check":
             return _check(args.folder)
-    except (CheckError, FramesError, MeetingError, SettingsError) as error:
+    except (CheckError, FramesError, HandoverError, MeetingError, SettingsError) as error:
         print(f"kaiku: {error}", file=sys.stderr)
         return 1
 

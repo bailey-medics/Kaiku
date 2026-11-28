@@ -1,0 +1,129 @@
+"""Hand a meeting to Claude Code in the `kaiku` tmux session, as Digest does.
+
+Wait until the session is idle, type /clear and then a prompt to follow
+procedure.md, and wait for the turn to start and finish. The busy flag is
+kept by .claude/hooks/busy.sh: it holds the time a turn began, and is
+removed when the turn ends.
+
+/clear wipes the conversation in the session, which is also where Kaiku is
+developed, so a session a person is using is waited for, and given up on
+after a limit rather than interrupted.
+"""
+
+import os
+import subprocess
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+SESSION = "kaiku"
+CHECKOUT = Path(__file__).resolve().parent.parent
+
+WAIT_FOR_IDLE = 60 * 60  # a person in the session: wait this long, then give up
+STALE_FLAG = 6 * 60 * 60  # a flag older than this is left over from a crash
+START_TIMEOUT = 120  # the prompt must reach Claude within this
+RUN_TIMEOUT = 2 * 60 * 60  # Claude must finish the meeting within this
+POLL = 5
+
+
+class HandoverError(Exception):
+    """The meeting could not be handed to Claude. The message says why."""
+
+
+def default_flag() -> Path:
+    state = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state"))
+
+    return state / "kaiku" / "busy"
+
+
+def _tmux(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["tmux", *args], capture_output=True, text=True, check=False)
+
+
+def prompt_for(folder: Path, turva: Path) -> str:
+    return (
+        f"Follow procedure.md for the meeting folder {folder.resolve()}, "
+        f"with the Turva checkout at {turva}."
+    )
+
+
+@dataclass
+class Handover:
+    flag: Path = field(default_factory=default_flag)
+    tmux: Callable[..., subprocess.CompletedProcess[str]] = _tmux
+    clock: Callable[[], float] = time.time
+    sleep: Callable[[float], None] = time.sleep
+    session: str = SESSION
+
+    def _flag_time(self) -> int | None:
+        try:
+            return int(self.flag.read_text().strip())
+        except (FileNotFoundError, ValueError):
+            return None
+
+    def busy(self) -> bool:
+        began = self._flag_time()
+        if began is None:
+            return False
+
+        if self.clock() - began > STALE_FLAG:
+            self.flag.unlink(missing_ok=True)
+            return False
+
+        return True
+
+    def _wait(self, done: Callable[[], bool], limit: float, what: str) -> None:
+        started = self.clock()
+
+        while not done():
+            if self.clock() - started > limit:
+                raise HandoverError(what)
+            self.sleep(POLL)
+
+    def ensure_session(self) -> None:
+        """Start the session with Claude in it, as the boot script does, if it is not running."""
+        if self.tmux("has-session", "-t", f"={self.session}").returncode == 0:
+            return
+
+        command = (
+            f"bash -lc 'claude --continue --remote-control {self.session} "
+            f"|| claude --remote-control {self.session}; exec bash'"
+        )
+        started = self.tmux("new-session", "-d", "-s", self.session, "-c", str(CHECKOUT), command)
+        if started.returncode != 0:
+            raise HandoverError(f"could not start the {self.session} session: {started.stderr}")
+
+        self.sleep(15)
+
+    def send(self, text: str) -> None:
+        target = f"={self.session}:"
+        self.tmux("send-keys", "-t", target, "-l", text)
+        self.tmux("send-keys", "-t", target, "Enter")
+
+    def hand_over(self, folder: Path, turva: Path) -> None:
+        """Have Claude follow procedure.md for the meeting, and wait until it has."""
+        self.ensure_session()
+
+        self._wait(
+            lambda: not self.busy(),
+            WAIT_FOR_IDLE,
+            f"the {self.session} session was busy for an hour, so the meeting was not "
+            "processed. Run kaiku process again when it is free.",
+        )
+
+        self.send("/clear")
+        self.sleep(3)
+        sent_at = self.clock()
+        self.send(prompt_for(folder, turva))
+
+        def started() -> bool:
+            began = self._flag_time()
+            return began is not None and began >= int(sent_at) - 1
+
+        self._wait(started, START_TIMEOUT, "the prompt did not reach Claude.")
+        self._wait(
+            lambda: self._flag_time() is None,
+            RUN_TIMEOUT,
+            "Claude did not finish the meeting within two hours.",
+        )
