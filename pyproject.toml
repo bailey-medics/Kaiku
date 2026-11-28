@@ -4,6 +4,9 @@ version = "0.1.0"
 description = "Turns spoken requests in Turva's meetings into GitHub issues"
 requires-python = ">=3.12"
 dependencies = [
+    # faster-whisper 1.2 passes metadata_errors, which PyAV 16 and later dropped.
+    "av<16",
+    "faster-whisper>=1.1",
     "python-dotenv>=1.0",
 ]
 
@@ -36,3 +39,8 @@ select = ["E", "F", "I", "B", "UP", "SIM"]
 [tool.mypy]
 strict = true
 packages = ["kaiku", "tests"]
+
+[[tool.mypy.overrides]]
+# faster-whisper ships no type information.
+module = ["faster_whisper", "faster_whisper.*"]
+ignore_missing_imports = true

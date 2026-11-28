@@ -157,20 +157,29 @@ records or sends anything, so it is safe on `main` on its own.
 
 Lands in Kaiku, committed straight to `main` with `/cp`.
 
-- [ ] In `kaiku/transcribe/`, run faster-whisper on each participant's
+- [x] In `kaiku/transcribe/`, run faster-whisper on each participant's
       audio file. Pass "Kaiku issue" in the initial prompt, so Whisper
       expects the word, and ask for word timestamps. Each file belongs
       to one person, so each word carries its speaker for free.
-- [ ] Write each transcript to `<meeting folder>/transcripts/<name>.json`
+- [x] Write each transcript to `<meeting folder>/transcripts/<name>.json`
       and reuse it on a later run, because transcription is the slow
       step. A `--fresh` flag runs it again.
-- [ ] Every Whisper setting comes from `.env`, so it can be tuned
+- [x] Every Whisper setting comes from `.env`, so it can be tuned
       without a code change: `KAIKU_WHISPER_MODEL` (default `small.en`),
       `KAIKU_WHISPER_COMPUTE_TYPE` (default `int8`, for the CPU) and
       `KAIKU_WHISPER_BEAM_SIZE` (default 5). Run both `small.en` and
       `medium.en` on the test call and record, in this step, the time
-      each took and how well each heard "Kaiku".
-- [ ] Tests run against a stand-in for the Whisper model, so the suite
+      each took and how well each heard "Kaiku". Done on the 32 second
+      test call, times including loading the model: `small.en` took 3.8
+      seconds, `medium.en` 8.8 seconds. Both heard "Kaiku" and "Kaiku
+      issue" every time; `medium.en` punctuated better and got one
+      phrase right that `small.en` misheard. At that rate
+      `medium.en` would take roughly 15 to 20 minutes per person for an
+      hour, so either fits. `small.en` stays the default until a longer
+      call says otherwise. Found while building: faster-whisper 1.2
+      fails with PyAV 16 and later, which dropped the `metadata_errors`
+      option it passes, so `pyproject.toml` pins `av<16`.
+- [x] Tests run against a stand-in for the Whisper model, so the suite
       needs no model download: the words and times it returns land in
       the JSON with the right speaker.
 

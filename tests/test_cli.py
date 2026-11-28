@@ -6,7 +6,9 @@ from pathlib import Path
 import pytest
 
 from kaiku.cli import main
-from kaiku.settings import DEFAULTS
+from kaiku.meeting import Meeting
+from kaiku.settings import DEFAULTS, Settings
+from kaiku.transcribe.whisper import Transcript, Word
 
 
 @pytest.fixture(autouse=True)
@@ -15,7 +17,13 @@ def clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(name, raising=False)
 
 
-def test_process_says_what_it_found(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_process_says_what_it_found(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fake_transcribe(meeting: Meeting, settings: Settings, *, fresh: bool) -> list[Transcript]:
+        return [Transcript(speaker="Ana", model="tiny.en", words=(Word("Hello", 0.0, 0.4),))]
+
+    monkeypatch.setattr("kaiku.cli.transcribe_meeting", fake_transcribe)
     (tmp_path / "ana.webm").write_bytes(b"audio")
     (tmp_path / "screen.webm").write_bytes(b"video")
     (tmp_path / "meeting.json").write_text(
@@ -32,7 +40,9 @@ def test_process_says_what_it_found(tmp_path: Path, capsys: pytest.CaptureFixtur
     )
 
     assert main(["process", str(tmp_path)]) == 0
-    assert "1 participant (Ana)" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "1 participant (Ana)" in out
+    assert "Transcribed Ana: 1 word." in out
 
 
 def test_process_reports_a_bad_folder_and_fails(
