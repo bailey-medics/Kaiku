@@ -1,0 +1,12 @@
+{
+  "version": "0.2",
+  "language": "en-GB",
+  "enabledLanguageIds": ["markdown"],
+  "files": ["**/*.md"],
+  "ignorePaths": [".git"],
+  "words": [
+    "bats",
+    "kaiku",
+    "Kaiku"
+  ]
+}

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="kaiku-title">
+  <title id="kaiku-title">Kaiku</title>
+  <rect width="512" height="512" fill="#12203a"/>
+  <g fill="none" stroke="#5fd3c4" stroke-width="22" stroke-linecap="round">
+    <path d="M256 158L196 98"/>
+    <path d="M256 158L326 92"/>
+  </g>
+  <circle cx="196" cy="98" r="16" fill="#5fd3c4"/>
+  <circle cx="326" cy="92" r="16" fill="#5fd3c4"/>
+  <path fill="#5fd3c4" fill-rule="evenodd" d="M144 150H368A44 44 0 0 1 412 194V356A44 44 0 0 1 368 400H144A44 44 0 0 1 100 356V194A44 44 0 0 1 144 150ZM158 192A16 16 0 0 0 142 208V342A16 16 0 0 0 158 358H318A16 16 0 0 0 334 342V208A16 16 0 0 0 318 192Z"/>
+  <circle cx="373" cy="222" r="15" fill="#12203a"/>
+  <circle cx="373" cy="270" r="15" fill="#12203a"/>
+  <rect x="358" y="312" width="30" height="40" rx="8" fill="#12203a"/>
+  <rect x="150" y="400" width="44" height="32" rx="10" fill="#5fd3c4"/>
+  <rect x="318" y="400" width="44" height="32" rx="10" fill="#5fd3c4"/>
+</svg>
