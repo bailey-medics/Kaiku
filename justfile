@@ -16,6 +16,14 @@ icon:
     @./scripts/render-icon.sh
 
 
-# Run the tests
+# Run the tests: the Python suite, then the bats tests for the scripts
 test:
+    uv run pytest
     bats tests
+
+
+# Check the Python: lint, formatting and types
+lint:
+    uv run ruff check
+    uv run ruff format --check
+    uv run mypy

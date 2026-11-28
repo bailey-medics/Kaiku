@@ -1,0 +1,12 @@
+# Meeting recordings, transcripts, frames and drafted issues stay on the dev
+# box: the repository is public.
+recordings/
+
+# Settings, including the room link.
+.env
+
+.venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/

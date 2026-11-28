@@ -41,7 +41,8 @@ the script that renders it.
       `scripts/tmux/tests` or `scripts/notification/tests`. - Add
       `tmux-test` and `notification-test` recipes to the shared
       `just/justfile` and run the suites through them. Answered in `/g`,
-      28 November 2026.
+      28 November 2026. Corrected while building: they already exist as
+      `session-test` and `notify-relay-test`, so those were used.
 - [x] **How much of the colour goes?** The colours tint the Sessions
       panel's row icons and a terminal tab's stand-in icon. - Both:
       `PROJECT_COLOURS`, `OTHER_COLOUR` and `projectColour` go, with their
@@ -167,44 +168,45 @@ and `e0ec6d0` for banners. Kaiku has one checkout, so it is named like
 them: Claude session `kaiku`, shell session `kaiku-tmux`, Remote Control
 name `kaiku`.
 
-- [ ] In `scripts/tmux/checkout-names.sh`, add `kaiku` to the
+- [x] In `scripts/tmux/checkout-names.sh`, add `kaiku` to the
       `arnie | digest)` case, add its row to the table in the header
       comment, and add Kaiku to `CHECKOUT_REFUSAL`. `CONTINUE_CLAUDE`
       stays true unless the open question says otherwise.
-- [ ] Add Kaiku to the "Run this from a ... checkout" messages in
+- [x] Add Kaiku to the "Run this from a ... checkout" messages in
       `scripts/tmux/claude-session.sh` and `scripts/tmux/tmux-window.sh`,
       and to their header comments.
-- [ ] In `scripts/tmux/titles.conf`, add `kaiku` to the
+- [x] In `scripts/tmux/titles.conf`, add `kaiku` to the
       `CLAUDE_SESSION` and `SHELL_SESSION` patterns, a `Kaiku` branch in
       `LABEL`, and `s/^kaiku/Kaiku/` in `SHELL_TITLE`, so the tabs read
       "Kaiku" and "Kaiku Tmux". Update the comment at the top to match.
-- [ ] In `scripts/notification/notification.sh`, add `kaiku |
+- [x] In `scripts/notification/notification.sh`, add `kaiku |
       kaiku-[0-9]*` to the case that speaks the label as it is, beside
       Arnie and Digest.
-- [ ] Copy `assets/kaiku.png` from Kaiku to
+- [x] Copy `assets/kaiku.png` from Kaiku to
       `scripts/notification/icons/kaiku.png`. Banners pick the icon named
       after the folder, so nothing else is needed for them.
-- [ ] In `vscode/checkout-name/names.js`, add `["kaiku", "Kaiku"]` to
+- [x] In `vscode/checkout-name/names.js`, add `["kaiku", "Kaiku"]` to
       `SHORT_NAMES`. In `vscode/checkout-name/terminals.js`, add
       `["kaiku", "kaiku.png"]` to `PROJECT_IMAGES`. Kaiku gets no colour,
       because the project colours are being taken out.
-- [ ] Run `just -g checkout-name-icons` to make the tab picture in
+- [x] Run `just -g checkout-name-icons` to make the tab picture in
       `vscode/checkout-name/icons/` from the new banner icon, and commit
       it.
-- [ ] Update `scripts/tmux/README.md` and `scripts/notification/README.md`
+- [x] Update `scripts/tmux/README.md` and `scripts/notification/README.md`
       where they list the projects.
-- [ ] Extend the tests: `scripts/tmux/tests/claude-session.bats`,
+- [x] Extend the tests: `scripts/tmux/tests/claude-session.bats`,
       `tmux-window.bats` and `titles.bats`,
       `scripts/notification/tests/notification.bats`, and
       `vscode/checkout-name/tests/names.test.js` and `terminals.test.js`.
-- [ ] Add `tmux-test` and `notification-test` recipes to the shared
-      `just/justfile`, beside `checkout-name-test`, running
-      `bats scripts/tmux/tests` and `bats scripts/notification/tests`.
-      They are shared recipes, so they show in every repository's
-      `just --list`. Run `just tmux-test`, `just notification-test` and
-      `just checkout-name-test` from mark-house-style, and report each
-      command and its result.
-- [ ] Once it is committed, reinstall the checkout-name extension the way its
+- [x] Run the targeted suites from mark-house-style and report each
+      command and its result. Found while building: the recipes already
+      exist, in `just/session.just` and `just/banners.just`, so none were
+      added. `just session-test` runs `scripts/tmux/tests`: 94 bats tests,
+      all passed. `just notify-relay-test` runs the relay's tests and
+      `scripts/notification/tests`: 23 Node tests and 92 bats tests, all
+      passed. `just checkout-name-test`: 73 Node tests and 24 bats tests,
+      all passed.
+- [x] Once it is committed, reinstall the checkout-name extension the way its
       README says, so VS Code picks up the new name and icon.
 
 ## Phase 3: Kaiku's session starts at boot
@@ -216,12 +218,14 @@ set-up notes. Find that checkout with
 edit the file there, and land it with `/cp` on that checkout. Its
 `CLAUDE.md` says it takes direct commits to `main`.
 
-- [ ] Add `start_session "kaiku" "${HOME}/github/kaiku"` after the
+- [x] Add `start_session "kaiku" "${HOME}/github/kaiku"` after the
       Juttu lines, and add Kaiku to the list of sessions in the header
       comment. `quill-sessions.service` already runs the script at every
       boot, after the internet is up, so no new systemd unit is needed.
       A session that already exists is left alone, so the script is safe
-      to run again by hand.
+      to run again by hand. A test in that repository's `box/tests` checks Kaiku starts
+      last, in its checkout, carrying on its conversation:
+      `bats box/tests` ran 8 tests, all passed.
 - [x] ~~Check it without a reboot by killing the `kaiku` session and
       running `reboot-config`.~~ Dropped in `/g`, 28 November 2026:
       `/f` runs inside the `kaiku` session, so killing it would end the

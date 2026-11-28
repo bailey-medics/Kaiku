@@ -1,12 +1,37 @@
 {
   "version": "0.2",
   "language": "en-GB",
-  "enabledLanguageIds": ["markdown"],
-  "files": ["**/*.md"],
-  "ignorePaths": [".git"],
+  "enabledLanguageIds": [
+    "markdown"
+  ],
+  "files": [
+    "**/*.md"
+  ],
+  "ignorePaths": [
+    ".git"
+  ],
   "words": [
+    "argparse",
     "bats",
+    "Chromium",
+    "dataclasses",
+    "diarisation",
+    "dotenv",
+    "ffmpeg",
+    "ffprobe",
+    "Kaiko",
+    "Kaiku",
     "kaiku",
-    "Kaiku"
+    "Kiku",
+    "Kyku",
+    "mypy",
+    "pyproject",
+    "pytest",
+    "pyyaml",
+    "systemd",
+    "tmux",
+    "Turva",
+    "turva",
+    "webm"
   ]
 }
