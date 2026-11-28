@@ -17,6 +17,7 @@ from kaiku.handover import Handover, HandoverError
 from kaiku.joiner.browser import record, until_stopped
 from kaiku.joiner.store import MeetingStore
 from kaiku.live.chunks import ChunkError, live_model, measure_speed
+from kaiku.live.listener import Listener, start_listener
 from kaiku.meeting import MeetingError, load_meeting
 from kaiku.publish import PublishError, publish
 from kaiku.settings import Mode, SettingsError, load_settings
@@ -120,15 +121,26 @@ def _join(recordings: Path, hours: float, *, dry_run: bool, mode: Mode | None = 
     settings = load_settings()
     link = settings.require_room_link()
 
-    if choose_mode(settings.mode, mode) == "live":
-        print("Live mode is not built yet, so this meeting is processed after the call.")
+    live = choose_mode(settings.mode, mode) == "live"
 
     now = datetime.now()
     folder = recordings / now.strftime("%Y-%m-%d-%H%M")
     store = MeetingStore(folder=folder, day=now.date())
 
     print(f"Joining the room, recording into {folder}. Touch {folder / 'STOP'} to stop.")
-    seen = asyncio.run(record(link, store, finished=until_stopped(folder / "STOP", hours * 3600)))
+    listening = None
+    if live:
+        print("Live mode finds requests during the call. Their issues are opened after it.")
+        listening = start_listener(Listener(folder, settings))
+
+    try:
+        finished = until_stopped(folder / "STOP", hours * 3600)
+        seen = asyncio.run(record(link, store, finished=finished))
+    finally:
+        if listening is not None:
+            thread, stop = listening
+            stop.set()
+            thread.join()
     (folder / "STOP").unlink(missing_ok=True)
 
     if seen == 0:

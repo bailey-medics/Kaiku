@@ -231,24 +231,28 @@ the actions reported done are ticked off at the end of the meeting.
 
 ## Phase 4: The live listener finds requests
 
-- [ ] Add `kaiku/live/listener.py`, run by `kaiku join --live` on its own
+- [x] Add `kaiku/live/listener.py`, run by `kaiku join --live` on its own
       thread beside the recorder, because Whisper is busy on the
       processor for seconds at a time. Each pass transcribes the next
       chunk of every stream that has one, rebuilds the timeline with
       `build_timeline`, and runs `find_triggers` over it.
-- [ ] Number the triggers in the order they are found, and keep each
+- [x] Number the triggers in the order they are found, and keep each
       number for good in `live/triggers.json`. A trigger already known is
       matched by speaker and a time within 2 seconds, so a second look at
       the same words never makes a second request.
-- [ ] Mark a trigger ready once its speaker has been quiet for
+- [x] Mark a trigger ready once its speaker has been quiet for
       `KAIKU_LIVE_QUIET_SECONDS`, or `KAIKU_LIVE_WAIT_SECONDS` have
       passed since it, whichever comes first. A trigger from another
       person in the meantime does not end it, because a reply often adds
       to the request.
-- [ ] When a trigger is ready, take its frame from the growing screen
+- [x] When a trigger is ready, take its frame from the growing screen
       file with `extract_frame` if a screen is being shared, and write its entry, with the lines from
       the trigger onwards, in the shape `write_triggers` writes.
-- [ ] Tests in `tests/test_live_listener.py`, with made-up timelines:
+- [x] Until Phase 5 lands, `kaiku join --live` starts the listener and
+      says the issues are opened after the call, which they still are.
+      On the test call, the listener found its one request at 16.0
+      seconds, where the whole-file pass finds it at 16.2.
+- [x] Tests in `tests/test_live_listener.py`, with made-up timelines:
       numbering, the same trigger seen twice, both readiness rules, and a
       second trigger while the first is waiting.
 

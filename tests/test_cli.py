@@ -1,12 +1,14 @@
 """Tests for the `kaiku` command."""
 
 import json
+import threading
 from pathlib import Path
 
 import pytest
 
 from kaiku.cli import choose_mode, main
 from kaiku.joiner.store import MeetingStore
+from kaiku.live.listener import Listener
 from kaiku.meeting import Meeting
 from kaiku.settings import DEFAULTS, Mode, Settings
 from kaiku.transcribe.whisper import Transcript, Word
@@ -106,28 +108,46 @@ def join_with_nobody(
 
 
 @pytest.mark.parametrize(("mode", "argv"), [("live", []), ("after", ["--live"])])
-def test_live_mode_falls_back_to_after_until_it_is_built(
+def test_live_mode_starts_the_listener_and_stops_it_after_the_call(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
     mode: str,
     argv: list[str],
 ) -> None:
+    started: list[Path] = []
+    stop = threading.Event()
+
+    def fake_start(listener: Listener) -> tuple[threading.Thread, threading.Event]:
+        started.append(listener.folder)
+        thread = threading.Thread(target=lambda: None)
+        thread.start()
+        return thread, stop
+
+    monkeypatch.setattr("kaiku.cli.start_listener", fake_start)
+
     join_with_nobody(tmp_path, monkeypatch, argv, mode)
 
     out = capsys.readouterr().out
-    assert "Live mode is not built yet" in out
+    assert "Live mode finds requests during the call" in out
     assert "Nobody joined" in out
+    assert len(started) == 1
+    assert stop.is_set()
 
 
 @pytest.mark.parametrize(("mode", "argv"), [("after", []), ("live", ["--after"])])
-def test_after_mode_says_nothing_about_live(
+def test_after_mode_starts_no_listener(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
     mode: str,
     argv: list[str],
 ) -> None:
+    def no_listener(listener: Listener) -> tuple[threading.Thread, threading.Event]:
+        raise AssertionError("after mode must not listen")
+
+    monkeypatch.setattr("kaiku.cli.start_listener", no_listener)
+
     join_with_nobody(tmp_path, monkeypatch, argv, mode)
 
     assert "Live mode" not in capsys.readouterr().out

@@ -178,6 +178,7 @@ class LiveStream:
     folder: Path
     model: str
     next_start: float = 0.0
+    available: float = 0.0
     words: list[Word] = field(default_factory=list)
 
     @property
@@ -203,6 +204,7 @@ class LiveStream:
         """
         chunk = chunk_at(self.next_start, settings)
         available = audio_seconds(self.audio, run=run, which=which)
+        self.available = available
 
         if final:
             if available <= chunk.start:
