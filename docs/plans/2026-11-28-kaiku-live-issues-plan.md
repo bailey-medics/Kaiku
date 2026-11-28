@@ -258,23 +258,28 @@ the actions reported done are ticked off at the end of the meeting.
 
 ## Phase 5: Live issues
 
-- [ ] Add a "One request, during the meeting" section to `procedure.md`:
+- [x] Add a "One request, during the meeting" section to `procedure.md`:
       Claude writes `requests/<n>.json` for the one trigger it is given,
       exactly as it does after the meeting, and runs `kaiku check`. Give
       `kaiku/handover.py` a prompt for it, naming the meeting folder and
       the trigger's number.
-- [ ] Hand each ready trigger to Claude from a queue on a third thread,
+- [x] Hand each ready trigger to Claude from a queue on a third thread,
       one at a time, so the listener carries on transcribing while Claude
       works. The handover waits for the `kaiku` session to be idle, as
       now, so a person using the session delays the live issues and
       never loses them.
-- [ ] Open the issue as `publish` already does, for that one request.
+- [x] Open the issue as `publish` already does, for that one request.
       Saving the issue's number in the request is what the final pass
       reads to know it exists.
-- [ ] Remove Phase 2's fallback: `kaiku join --live` now opens issues
+- [x] Remove Phase 2's fallback: `kaiku join --live` now opens issues
       live. With `--dry-run`, the issues are drafted into `issues/<n>.md`
       as now.
-- [ ] Tests: the queue hands over one trigger at a time in order, a
+- [x] Found while building: running today's final pass after a live
+      meeting would open each live request a second time, because Claude
+      rewrites `requests/<n>.json` without its `issue` number. So until
+      Phase 7 matches live issues, a live meeting skips the final pass
+      and says so. Phase 7 removes that skip.
+- [x] Tests: the queue hands over one trigger at a time in order, a
       failed handover is printed and leaves the trigger for the final
       pass, and the fallback message is gone.
 
@@ -295,6 +300,8 @@ the actions reported done are ticked off at the end of the meeting.
 
 ## Phase 7: The final pass after a live meeting
 
+- [ ] Remove Phase 5's skip in `kaiku join`, so a live meeting runs
+      this final pass.
 - [ ] When a live meeting ends, run `kaiku process` as now. It
       transcribes the full recordings again, because whole-file
       transcription is more accurate than chunks.

@@ -129,7 +129,8 @@ def test_live_mode_starts_the_listener_and_stops_it_after_the_call(
     join_with_nobody(tmp_path, monkeypatch, argv, mode)
 
     out = capsys.readouterr().out
-    assert "Live mode finds requests during the call" in out
+    assert "Live mode opens each request's issue during the call." in out
+    assert "not built yet" not in out
     assert "Nobody joined" in out
     assert len(started) == 1
     assert stop.is_set()

@@ -82,3 +82,18 @@ Recordings and transcripts are in the folder too. Leave them alone.
 Run `uv run kaiku check <meeting folder>`. If it names a problem, fix
 that request and run it again. Then stop: `kaiku process` opens the
 issues itself.
+
+## One request, during the meeting
+
+In live mode, `kaiku join` hands over one request at a time while the
+call is still going, with a prompt naming the meeting folder, the Turva
+checkout and the request's number, `<n>`. Then:
+
+- **The trigger is in `live/triggers.json`**, not `triggers.json`: the
+  entry whose `number` is `<n>`, in the same shape. Its `lines` run only
+  as far as the call has been transcribed.
+- **Write `requests/<n>.json` for that one trigger**, following the steps
+  under "For each trigger" exactly. Leave any other request alone.
+- **Run `uv run kaiku check <meeting folder> --live <n>`.** If it names a
+  problem, fix the request and run it again. Then stop: `kaiku join`
+  opens the issue itself.

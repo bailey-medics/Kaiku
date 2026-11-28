@@ -138,6 +138,26 @@ def check_request(path: Path, number: int, frame: tuple[int, int] | None = None)
     return data
 
 
+def _frame(trigger: dict[str, Any]) -> tuple[int, int] | None:
+    size = trigger.get("frame_size")
+
+    return (int(size[0]), int(size[1])) if size else None
+
+
+def check_live_request(folder: Path, number: int) -> dict[str, Any]:
+    """Check the one request Claude wrote during the meeting, against live/triggers.json."""
+    triggers_file = folder / "live" / TRIGGERS_FILE
+    if not triggers_file.is_file():
+        raise CheckError(f"{folder} has no live/{TRIGGERS_FILE}.")
+
+    triggers = json.loads(triggers_file.read_text(encoding="utf-8"))
+    for trigger in triggers:
+        if trigger["number"] == number:
+            return check_request(request_path(folder, number), number, _frame(trigger))
+
+    raise CheckError(f"live/{TRIGGERS_FILE} has no request {number}.")
+
+
 def check_meeting(folder: Path) -> list[dict[str, Any]]:
     """Check there is a good request for every trigger in triggers.json."""
     triggers_file = folder / TRIGGERS_FILE
@@ -149,8 +169,6 @@ def check_meeting(folder: Path) -> list[dict[str, Any]]:
 
     for trigger in triggers:
         number = trigger["number"]
-        size = trigger.get("frame_size")
-        frame = (int(size[0]), int(size[1])) if size else None
-        requests.append(check_request(request_path(folder, number), number, frame))
+        requests.append(check_request(request_path(folder, number), number, _frame(trigger)))
 
     return requests

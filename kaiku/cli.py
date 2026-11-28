@@ -9,7 +9,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from kaiku.clean import RECORDINGS, clean
-from kaiku.detect.check import CheckError, check_meeting
+from kaiku.detect.check import CheckError, check_live_request, check_meeting
 from kaiku.detect.requests import write_triggers
 from kaiku.detect.trigger import find_triggers
 from kaiku.frames import Box, FramesError, crop_path, cut_crop, extract_frame, frame_path
@@ -17,6 +17,7 @@ from kaiku.handover import Handover, HandoverError
 from kaiku.joiner.browser import record, until_stopped
 from kaiku.joiner.store import MeetingStore
 from kaiku.live.chunks import ChunkError, live_model, measure_speed
+from kaiku.live.issues import LiveIssues
 from kaiku.live.listener import Listener, start_listener
 from kaiku.meeting import MeetingError, load_meeting
 from kaiku.publish import PublishError, publish
@@ -91,7 +92,12 @@ def _speed(folder: Path) -> int:
     return 0
 
 
-def _check(folder: Path) -> int:
+def _check(folder: Path, live: int | None = None) -> int:
+    if live is not None:
+        check_live_request(folder, live)
+        print(f"Request {live} is good.")
+        return 0
+
     requests = check_meeting(folder)
     print(f"All {len(requests)} request{'' if len(requests) == 1 else 's'} are good.")
 
@@ -129,9 +135,12 @@ def _join(recordings: Path, hours: float, *, dry_run: bool, mode: Mode | None = 
 
     print(f"Joining the room, recording into {folder}. Touch {folder / 'STOP'} to stop.")
     listening = None
+    issues = None
     if live:
-        print("Live mode finds requests during the call. Their issues are opened after it.")
-        listening = start_listener(Listener(folder, settings))
+        print("Live mode opens each request's issue during the call.")
+        issues = LiveIssues(folder, settings, dry_run=dry_run)
+        issues_thread = issues.start()
+        listening = start_listener(Listener(folder, settings, on_ready=issues.submit))
 
     try:
         finished = until_stopped(folder / "STOP", hours * 3600)
@@ -141,6 +150,8 @@ def _join(recordings: Path, hours: float, *, dry_run: bool, mode: Mode | None = 
             thread, stop = listening
             stop.set()
             thread.join()
+        if issues is not None:
+            issues.finish(issues_thread)
     (folder / "STOP").unlink(missing_ok=True)
 
     if seen == 0:
@@ -150,7 +161,13 @@ def _join(recordings: Path, hours: float, *, dry_run: bool, mode: Mode | None = 
 
     print(f"Recorded {seen} stream{'' if seen == 1 else 's'} into {folder}.")
 
-    result = _process(folder, fresh=False, dry_run=dry_run)
+    if live:
+        # Until the final pass can match live issues, running it would open
+        # each request a second time, so a live meeting stops here.
+        print("The final pass after a live meeting is not built yet, so it is skipped.")
+        result = 0
+    else:
+        result = _process(folder, fresh=False, dry_run=dry_run)
     _clean(recordings)
 
     return result
@@ -176,6 +193,12 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     check = commands.add_parser("check", help="Check the requests Claude wrote for a meeting")
     check.add_argument("folder", type=Path)
+    check.add_argument(
+        "--live",
+        type=int,
+        metavar="N",
+        help="Check only request N, written during the meeting, against live/triggers.json",
+    )
 
     tidy = commands.add_parser("clean", help="Delete meeting folders past KAIKU_KEEP_DAYS")
     tidy.add_argument("--recordings", type=Path, default=RECORDINGS)
@@ -210,7 +233,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "speed":
             return _speed(args.folder)
         if args.command == "check":
-            return _check(args.folder)
+            return _check(args.folder, args.live)
         if args.command == "clean":
             return _clean(args.recordings)
         if args.command == "join":

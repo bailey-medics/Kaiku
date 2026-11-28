@@ -100,6 +100,83 @@ def _save(path: Path, request: dict[str, Any]) -> None:
     path.write_text(json.dumps(request, indent=1), encoding="utf-8")
 
 
+def publish_one(
+    meeting: Meeting,
+    trigger: dict[str, Any],
+    repo: str,
+    *,
+    dry_run: bool,
+    run: Runner = _run,
+) -> str | None:
+    """Open the issue for one request, or draft it if dry_run.
+
+    Returns the issue's link or the draft's path, or None when the request
+    already has an issue.
+    """
+    number = trigger["number"]
+    path = request_path(meeting.folder, number)
+    request = json.loads(path.read_text(encoding="utf-8"))
+    title = request["title"]
+    image = screenshot(meeting, trigger, request)
+    body = render_body(meeting, request, has_screenshot=image is not None)
+
+    if dry_run:
+        draft = meeting.folder / "issues" / f"{number}.md"
+        draft.parent.mkdir(parents=True, exist_ok=True)
+        picture = f"\n![{caption(meeting, request, image)}]({image})\n" if image else ""
+        draft.write_text(f"# {title}\n\n{body}{picture}", encoding="utf-8")
+        return str(draft)
+
+    if "issue" in request:
+        return None
+
+    created = run(
+        [
+            "gh",
+            "issue",
+            "create",
+            "--repo",
+            repo,
+            "--title",
+            title,
+            "--body",
+            body,
+            "--label",
+            LABEL,
+        ]
+    )
+    found = re.search(r"/issues/(\d+)", created.stdout)
+    if created.returncode != 0 or found is None:
+        raise PublishError(f"request {number}: gh issue create failed: {created.stderr.strip()}")
+
+    issue = int(found.group(1))
+    request["issue"] = issue
+    request["issue_url"] = created.stdout.strip().splitlines()[-1]
+    _save(path, request)
+
+    if image is None:
+        return str(request["issue_url"])
+
+    attached = run(
+        [
+            "gh",
+            "issue",
+            "edit",
+            str(issue),
+            "--repo",
+            repo,
+            "--attach",
+            f"{image}#{caption(meeting, request, image)}",
+        ]
+    )
+    if attached.returncode != 0:
+        raise PublishError(
+            f"issue {issue}: the screenshot did not attach: {attached.stderr.strip()}"
+        )
+
+    return str(request["issue_url"])
+
+
 def publish(
     meeting: Meeting,
     repo: str,
@@ -112,71 +189,8 @@ def publish(
     done: list[str] = []
 
     for trigger in triggers:
-        number = trigger["number"]
-        path = request_path(meeting.folder, number)
-        request = json.loads(path.read_text(encoding="utf-8"))
-        title = request["title"]
-        image = screenshot(meeting, trigger, request)
-        body = render_body(meeting, request, has_screenshot=image is not None)
-
-        if dry_run:
-            draft = meeting.folder / "issues" / f"{number}.md"
-            draft.parent.mkdir(parents=True, exist_ok=True)
-            picture = f"\n![{caption(meeting, request, image)}]({image})\n" if image else ""
-            draft.write_text(f"# {title}\n\n{body}{picture}", encoding="utf-8")
-            done.append(str(draft))
-            continue
-
-        if "issue" in request:
-            continue
-
-        created = run(
-            [
-                "gh",
-                "issue",
-                "create",
-                "--repo",
-                repo,
-                "--title",
-                title,
-                "--body",
-                body,
-                "--label",
-                LABEL,
-            ]
-        )
-        found = re.search(r"/issues/(\d+)", created.stdout)
-        if created.returncode != 0 or found is None:
-            raise PublishError(
-                f"request {number}: gh issue create failed: {created.stderr.strip()}"
-            )
-
-        issue = int(found.group(1))
-        request["issue"] = issue
-        request["issue_url"] = created.stdout.strip().splitlines()[-1]
-        _save(path, request)
-
-        if image is None:
-            done.append(request["issue_url"])
-            continue
-
-        attached = run(
-            [
-                "gh",
-                "issue",
-                "edit",
-                str(issue),
-                "--repo",
-                repo,
-                "--attach",
-                f"{image}#{caption(meeting, request, image)}",
-            ]
-        )
-        if attached.returncode != 0:
-            raise PublishError(
-                f"issue {issue}: the screenshot did not attach: {attached.stderr.strip()}"
-            )
-
-        done.append(request["issue_url"])
+        result = publish_one(meeting, trigger, repo, dry_run=dry_run, run=run)
+        if result is not None:
+            done.append(result)
 
     return done

@@ -48,6 +48,14 @@ def prompt_for(folder: Path, turva: Path) -> str:
     )
 
 
+def prompt_for_request(folder: Path, turva: Path, number: int) -> str:
+    return (
+        'Follow the "One request, during the meeting" section of procedure.md '
+        f"for request {number} in the meeting folder {folder.resolve()}, "
+        f"with the Turva checkout at {turva}."
+    )
+
+
 @dataclass
 class Handover:
     flag: Path = field(default_factory=default_flag)
@@ -101,8 +109,11 @@ class Handover:
         self.tmux("send-keys", "-t", target, "-l", text)
         self.tmux("send-keys", "-t", target, "Enter")
 
-    def hand_over(self, folder: Path, turva: Path) -> None:
-        """Have Claude follow procedure.md for the meeting, and wait until it has."""
+    def hand_over(self, folder: Path, turva: Path, prompt: str | None = None) -> None:
+        """Have Claude follow procedure.md for the meeting, and wait until it has.
+
+        prompt replaces the whole-meeting prompt, as for one live request.
+        """
         self.ensure_session()
 
         self._wait(
@@ -115,7 +126,7 @@ class Handover:
         self.send("/clear")
         self.sleep(3)
         sent_at = self.clock()
-        self.send(prompt_for(folder, turva))
+        self.send(prompt if prompt is not None else prompt_for(folder, turva))
 
         def started() -> bool:
             began = self._flag_time()
