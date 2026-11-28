@@ -11,12 +11,13 @@ from kaiku.detect.trigger import find_triggers
 from kaiku.frames import FramesError, extract_frame, frame_path
 from kaiku.handover import Handover, HandoverError
 from kaiku.meeting import MeetingError, load_meeting
+from kaiku.publish import PublishError, publish
 from kaiku.settings import SettingsError, load_settings
 from kaiku.transcribe.timeline import build_timeline
 from kaiku.transcribe.whisper import transcribe_meeting
 
 
-def _process(folder: Path, *, fresh: bool) -> int:
+def _process(folder: Path, *, fresh: bool, dry_run: bool) -> int:
     settings = load_settings()
     meeting = load_meeting(folder)
 
@@ -52,6 +53,9 @@ def _process(folder: Path, *, fresh: bool) -> int:
     requests = check_meeting(meeting.folder)
     print(f"Claude wrote {len(requests)} good request{'' if len(requests) == 1 else 's'}.")
 
+    for done in publish(meeting, settings.issue_repo, dry_run=dry_run):
+        print(f"  {'Drafted' if dry_run else 'Opened'} {done}")
+
     return 0
 
 
@@ -71,6 +75,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     process.add_argument(
         "--fresh", action="store_true", help="Transcribe again, ignoring saved transcripts"
     )
+    process.add_argument(
+        "--dry-run", action="store_true", help="Write the issues into the folder, open none"
+    )
 
     check = commands.add_parser("check", help="Check the requests Claude wrote for a meeting")
     check.add_argument("folder", type=Path)
@@ -79,10 +86,17 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         if args.command == "process":
-            return _process(args.folder, fresh=args.fresh)
+            return _process(args.folder, fresh=args.fresh, dry_run=args.dry_run)
         if args.command == "check":
             return _check(args.folder)
-    except (CheckError, FramesError, HandoverError, MeetingError, SettingsError) as error:
+    except (
+        CheckError,
+        FramesError,
+        HandoverError,
+        MeetingError,
+        PublishError,
+        SettingsError,
+    ) as error:
         print(f"kaiku: {error}", file=sys.stderr)
         return 1
 

@@ -298,19 +298,19 @@ Lands in Kaiku, committed straight to `main` with `/cp`.
 
 Lands in Kaiku, committed straight to `main` with `/cp`.
 
-- [ ] In `kaiku/publish/`, render each request as an issue: the short
+- [x] In `kaiku/publish/`, render each request as an issue: the short
       title; the summary; the screenshot; the suspected file and
       component; who raised it, with the meeting date and time; and the
       exact transcript in a collapsed `<details>` section.
-- [ ] `kaiku process` opens the issues itself, on the repository named
+- [x] `kaiku process` opens the issues itself, on the repository named
       in `KAIKU_ISSUE_REPO`, which is Turva: `gh issue create --label Kaiku`, the label's exact name on Turva,
       then `gh issue edit <number> --attach <frame>`, the attachment
       method already used on the dev box. The `kaiku` label marks them
       as drafts until triage. `--dry-run` writes them into
       `<meeting folder>/issues/` instead, and opens nothing.
-- [ ] Record each issue's number in its request, so a second run skips
+- [x] Record each issue's number in its request, so a second run skips
       it rather than opening a duplicate.
-- [ ] Tests: the rendered body holds each part; a request already
+- [x] Tests: the rendered body holds each part; a request already
       published is skipped; `--dry-run` calls no `gh`; `gh` is called
       with the label and the attachment, against a stand-in `gh` on the
       path.

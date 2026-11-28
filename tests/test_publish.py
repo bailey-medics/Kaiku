@@ -1,0 +1,138 @@
+"""Tests for kaiku.publish, with a stand-in for gh."""
+
+import json
+import subprocess
+from collections.abc import Sequence
+from datetime import UTC, date, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from kaiku.detect.check import TEXT_FIELDS
+from kaiku.meeting import Meeting, Participant, Screen
+from kaiku.publish import LABEL, PublishError, publish, render_body
+
+START = datetime(2026, 12, 4, 14, 0, 0, tzinfo=UTC)
+
+
+def request(number: int) -> dict[str, Any]:
+    data: dict[str, Any] = {field: f"the {field}" for field in TEXT_FIELDS}
+    data.update(
+        number=number,
+        title=f"Make button {number} blue",
+        raised_by="Ana",
+        file="frontend/src/Button.tsx",
+        component="Button",
+        at=75.0,
+        ends_at=90.0,
+        transcript=[
+            {"speaker": "Ana", "at": 75.0, "text": "Kaiku issue, make it blue"},
+            {"speaker": "Bo", "at": 80.0, "text": "Agreed"},
+        ],
+    )
+
+    return data
+
+
+def meeting(folder: Path, requests: int = 1) -> Meeting:
+    (folder / "frames").mkdir()
+    (folder / "requests").mkdir()
+    triggers = []
+    for n in range(1, requests + 1):
+        (folder / "frames" / f"{n}.png").write_bytes(b"png")
+        (folder / "requests" / f"{n}.json").write_text(json.dumps(request(n)), encoding="utf-8")
+        triggers.append({"number": n, "frame": f"frames/{n}.png"})
+    (folder / "triggers.json").write_text(json.dumps(triggers), encoding="utf-8")
+
+    ana = Participant("Ana", folder / "ana.webm", START)
+    screen = Screen(folder / "screen.webm", START)
+
+    return Meeting(folder=folder, date=date(2026, 12, 4), participants=(ana,), screen=screen)
+
+
+class FakeGh:
+    def __init__(self, fail: str | None = None) -> None:
+        self.calls: list[list[str]] = []
+        self.fail = fail
+        self.next_issue = 41
+
+    def __call__(self, command: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        self.calls.append(list(command))
+        if self.fail and self.fail in command:
+            return subprocess.CompletedProcess(command, 1, "", "HTTP 403")
+        if "create" in command:
+            self.next_issue += 1
+            url = f"https://github.com/example/turva/issues/{self.next_issue}\n"
+            return subprocess.CompletedProcess(command, 0, url, "")
+
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+
+def test_the_body_holds_each_part(tmp_path: Path) -> None:
+    body = render_body(meeting(tmp_path), request(1))
+
+    assert body.startswith("the summary")
+    assert "`frontend/src/Button.tsx` (Button)" in body
+    assert "**Page:** the page" in body
+    assert "**Element:** the element" in body
+    assert "**Raised by:** Ana, 04 December 2026 at 14:01:15" in body
+    assert "<details>" in body
+    assert "**Ana** (75s): Kaiku issue, make it blue" in body
+    assert "**Bo** (80s): Agreed" in body
+
+
+def test_the_time_is_uk_clock_time_in_summer(tmp_path: Path) -> None:
+    the_meeting = meeting(tmp_path)
+    summer = Participant("Ana", tmp_path / "ana.webm", datetime(2026, 7, 3, 13, 0, tzinfo=UTC))
+    the_meeting = Meeting(
+        tmp_path, date(2026, 7, 3), (summer,), Screen(tmp_path / "s", summer.started_at)
+    )
+
+    assert "at 14:01:15" in render_body(the_meeting, request(1))
+
+
+def test_an_issue_is_opened_with_the_label_then_the_screenshot_attached(tmp_path: Path) -> None:
+    gh = FakeGh()
+
+    done = publish(meeting(tmp_path), "example/turva", dry_run=False, run=gh)
+
+    create, edit = gh.calls
+    assert create[:3] == ["gh", "issue", "create"]
+    assert create[create.index("--label") + 1] == LABEL
+    assert create[create.index("--repo") + 1] == "example/turva"
+    assert create[create.index("--title") + 1] == "Make button 1 blue"
+    assert edit[:4] == ["gh", "issue", "edit", "42"]
+    assert edit[edit.index("--attach") + 1].startswith(str(tmp_path / "frames" / "1.png") + "#")
+    assert done == ["https://github.com/example/turva/issues/42"]
+
+
+def test_the_issue_number_is_saved_and_a_second_run_skips_it(tmp_path: Path) -> None:
+    the_meeting = meeting(tmp_path)
+    publish(the_meeting, "example/turva", dry_run=False, run=FakeGh())
+    saved = json.loads((tmp_path / "requests" / "1.json").read_text(encoding="utf-8"))
+    gh = FakeGh()
+
+    publish(the_meeting, "example/turva", dry_run=False, run=gh)
+
+    assert saved["issue"] == 42
+    assert gh.calls == []
+
+
+def test_a_dry_run_writes_drafts_and_calls_no_gh(tmp_path: Path) -> None:
+    gh = FakeGh()
+
+    done = publish(meeting(tmp_path, requests=2), "example/turva", dry_run=True, run=gh)
+
+    assert gh.calls == []
+    assert done == [str(tmp_path / "issues" / "1.md"), str(tmp_path / "issues" / "2.md")]
+    assert (
+        (tmp_path / "issues" / "2.md")
+        .read_text(encoding="utf-8")
+        .startswith("# Make button 2 blue")
+    )
+
+
+def test_a_failed_create_is_reported(tmp_path: Path) -> None:
+    with pytest.raises(PublishError, match="request 1: gh issue create failed: HTTP 403"):
+        publish(meeting(tmp_path), "example/turva", dry_run=False, run=FakeGh(fail="create"))
