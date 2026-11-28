@@ -212,18 +212,24 @@ with no model or network.
 Lands in Kaiku, committed straight to `main` with `/cp`. Needs ffmpeg,
 which the human installs before the run.
 
-- [ ] In `kaiku/frames/`, take a frame from the screen share at each
+- [x] In `kaiku/frames/`, take a frame from the screen share at each
       trigger's meeting time, less the screen file's offset, with
       `ffmpeg -ss <time> -i screen.webm -frames:v 1`. Save it as
       `<meeting folder>/frames/<n>.png`. Refuse clearly when ffmpeg is
       missing, rather than falling back to something else.
-- [ ] Write `<meeting folder>/triggers.json`: for each trigger, its
+- [x] Write `<meeting folder>/triggers.json`: for each trigger, its
       number, meeting time, speaker, the frame's path, and the timeline
       from that trigger up to the next one, as speaker-labelled lines
       with times. This is everything Claude needs, in one file.
-- [ ] Tests: the time passed to ffmpeg allows for the screen's start
+- [x] Tests: the time passed to ffmpeg allows for the screen's start
       offset; a missing ffmpeg is refused with the install command; the
       window for each trigger stops at the next trigger.
+- [x] Found while building: on the test call the frame was sharp and
+      readable at 1536 by 752, but the mouse pointer was not in it. The
+      browser's screen share leaves the pointer out, so the brief's habit
+      of hovering over the element does not show in the frame yet.
+      Saying the element's name out loud still works. Phase 9 should
+      check whether the sharer can include the pointer.
 
 ## Phase 5: Claude's procedure for a meeting
 

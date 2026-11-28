@@ -5,7 +5,9 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from kaiku.detect.requests import write_triggers
 from kaiku.detect.trigger import find_triggers
+from kaiku.frames import FramesError, extract_frame, frame_path
 from kaiku.meeting import MeetingError, load_meeting
 from kaiku.settings import SettingsError, load_settings
 from kaiku.transcribe.timeline import build_timeline
@@ -27,10 +29,18 @@ def _process(folder: Path, *, fresh: bool) -> int:
         words = len(transcript.words)
         print(f"Transcribed {transcript.speaker}: {words} word{'' if words == 1 else 's'}.")
 
-    triggers = find_triggers(build_timeline(meeting, transcripts))
+    timeline = build_timeline(meeting, transcripts)
+    triggers = find_triggers(timeline)
     print(f'Found {len(triggers)} "Kaiku issue" request{"" if len(triggers) == 1 else "s"}.')
-    for trigger in triggers:
-        print(f"  {trigger.at:7.1f}s  {trigger.speaker} (heard {trigger.heard!r})")
+
+    frames: list[Path] = []
+    for number, trigger in enumerate(triggers, start=1):
+        frame = extract_frame(meeting, trigger.at, frame_path(meeting, number))
+        frames.append(frame)
+        print(f"  {number}. {trigger.at:7.1f}s  {trigger.speaker}, frame {frame.name}")
+
+    path = write_triggers(meeting.folder, triggers, timeline, frames)
+    print(f"Wrote {path.name}.")
 
     return 0
 
@@ -50,7 +60,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "process":
             return _process(args.folder, fresh=args.fresh)
-    except (MeetingError, SettingsError) as error:
+    except (FramesError, MeetingError, SettingsError) as error:
         print(f"kaiku: {error}", file=sys.stderr)
         return 1
 
