@@ -19,6 +19,7 @@ from kaiku.sheet import COLUMNS, Sheet
 from kaiku.stories import HEADINGS
 from kaiku.transcribe.whisper import Transcript, Word, save_transcript
 from tests.test_sheet import FakeWorksheet
+from tests.test_stories import recorded
 
 
 @pytest.fixture(autouse=True)
@@ -521,3 +522,34 @@ def test_check_stories_cannot_be_mixed_with_the_other_checks(
 ) -> None:
     with pytest.raises(SystemExit):
         main(["check", str(tmp_path), "--stories", *other])
+
+
+def test_frame_says_where_the_picture_is_and_its_size(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = recorded(tmp_path / "recordings")
+    monkeypatch.setattr("kaiku.cli.RECORDINGS", tmp_path / "recordings")
+
+    assert main(["frame", str(folder), "1", "2.5"]) == 0
+
+    saved = folder / "story-frames" / "1-1.png"
+    assert capsys.readouterr().out == f"{saved} (320 by 240 pixels)\n"
+
+
+def test_frame_says_when_no_screen_was_shared(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = recorded(tmp_path / "recordings", screen=False)
+    monkeypatch.setattr("kaiku.cli.RECORDINGS", tmp_path / "recordings")
+
+    assert main(["frame", str(folder), "1", "2.5"]) == 0
+    assert "No screen was being shared at 2.5s" in capsys.readouterr().out
+
+
+def test_frame_refuses_a_folder_outside_recordings(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = recorded(tmp_path / "recordings", screen=False)
+
+    assert main(["frame", str(folder), "1", "2.5"]) == 1
+    assert "is not a meeting folder" in capsys.readouterr().err

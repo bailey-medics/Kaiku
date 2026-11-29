@@ -327,7 +327,12 @@ or mark-house-style.
 
 ## Phase 4: Screenshots in a story
 
-- [ ] Add a `kaiku frame <meeting folder> <story> <seconds>` command in
+- [x] Give each line in `stories.json` a time close to when it was said,
+      by ending a line with its sentence or after 15 words. A line was one
+      speaker's whole run of words, with only the time it began, so
+      nothing said when in it somebody mentioned the screen. Found while
+      building.
+- [x] Add a `kaiku frame <meeting folder> <story> <seconds>` command in
       `kaiku/cli.py`. It takes the frame at that meeting time with
       `extract_frame()` in `kaiku/frames/__init__.py`, saves it as
       `story-frames/<story>-<k>.png`, numbering each story's frames from
@@ -336,21 +341,22 @@ or mark-house-style.
       in `story-frames/`, outside `stories/`, so the clean-up in Phase 6
       can delete them while keeping the story. Refuse any folder that is
       not a real meeting folder directly inside `recordings/`, links
-      included, and any story or time that meeting does not have. Add
+      included, and any story that meeting does not have or time outside
+      the story, so a picture shows nothing from before or after it. Add
       only `Bash(uv run kaiku frame *)` to the allowed commands in
       `.claude/settings.json`, since nobody is there to approve it.
       Agreed in `/g`, 29 November 2026.
-- [ ] Add to `procedure-story.md`: find each moment in the span where a
+- [x] Add to `procedure-story.md`: find each moment in the span where a
       speaker mentions something they are showing, such as "this page" or
       "you can see here", and run `uv run kaiku frame` at that moment.
       Look at the frame. In the story, link it where it belongs, and
       write beside the link what it shows, so the story still reads whole
       once the frames are deleted after 90 days. Take frames only at such
       moments, never at intervals.
-- [ ] Extend the story check in `kaiku check`: each frame a story links
+- [x] Extend the story check in `kaiku check`: each frame a story links
       to exists in `story-frames/` and has its description, and no story
       links to another story's frames.
-- [ ] Test the command with a made-up meeting with a short real WebM, as
+- [x] Test the command with a made-up meeting with a short real WebM, as
       the frame tests already do, with each folder, story and time it
       must refuse, and the check with made-up story files.
 

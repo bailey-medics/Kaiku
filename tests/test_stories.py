@@ -2,6 +2,7 @@
 
 import io
 import json
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -10,12 +11,15 @@ import pytest
 from kaiku.business import publish_business
 from kaiku.detect.check import CheckError
 from kaiku.detect.trigger import KINDS, StoryNote, find_triggers, story_spans
+from kaiku.frames import FramesError, frame_size
 from kaiku.publish import publish
 from kaiku.stories import (
     HEADINGS,
     STORIES_FILE,
     check_stories,
+    story_lines,
     story_path,
+    take_frame,
     tell_stories,
     write_stories,
 )
@@ -51,6 +55,7 @@ def test_a_story_holds_what_everybody_said_inside_it(tmp_path: Path) -> None:
                 "number": 1,
                 "started_by": "Ana",
                 "at": 0.0,
+                "starts_at": 4.5,
                 "ends_at": 20.0,
                 "ended": "stopped",
                 "lines": [
@@ -269,3 +274,183 @@ def test_filling_the_sheet_never_opens_a_story(
     publish_business(held, sheet, {"Bo": "Bo B"}, uploader=None, dry_run=dry_run)
 
     assert opened == []
+
+
+def test_each_sentence_is_a_line_with_its_own_time() -> None:
+    lines = story_lines(words("Cy", "I use paper. As you can see here. Why? Habit"))
+
+    assert [(line.at, line.text) for line in lines] == [
+        (0.0, "I use paper."),
+        (3.0, "As you can see here."),
+        (8.0, "Why?"),
+        (9.0, "Habit"),
+    ]
+
+
+def test_a_long_sentence_is_cut_after_fifteen_words() -> None:
+    lines = story_lines(words("Cy", " ".join(["word"] * 32)))
+
+    assert [(line.at, len(line.text.split())) for line in lines] == [
+        (0.0, 15),
+        (15.0, 15),
+        (30.0, 2),
+    ]
+
+
+def test_a_change_of_speaker_starts_a_new_line() -> None:
+    lines = story_lines(
+        words("Cy", "I use") + words("Ana", "what", 5.0) + words("Cy", "paper", 6.0)
+    )
+
+    assert [(line.speaker, line.text) for line in lines] == [
+        ("Cy", "I use"),
+        ("Ana", "what"),
+        ("Cy", "paper"),
+    ]
+
+
+def recorded(recordings: Path, *, screen: bool = True) -> Path:
+    """A meeting folder in recordings/, with story 1 from 1 to 3 seconds, and a real WebM."""
+    folder = recordings / "2026-12-04-1400"
+    folder.mkdir(parents=True)
+    started = "2026-12-04T14:00:00Z"
+    (folder / "ana.webm").write_bytes(b"audio")
+    manifest: dict[str, Any] = {
+        "date": "2026-12-04",
+        "participants": [{"name": "Ana", "audio": "ana.webm", "started_at": started}],
+    }
+    if screen:
+        source = "testsrc=size=320x240:rate=5:duration=4"
+        command = ["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", source]
+        subprocess.run([*command, "-c:v", "libvpx", str(folder / "screen.webm")], check=True)
+        manifest["screen"] = {"video": "screen.webm", "started_at": started}
+
+    (folder / "meeting.json").write_text(json.dumps(manifest), encoding="utf-8")
+    story = {"number": 1, "starts_at": 1.0, "ends_at": 3.0}
+    content = json.dumps({"stories": [story], "ignored": []})
+    (folder / STORIES_FILE).write_text(content, encoding="utf-8")
+
+    return folder
+
+
+def test_frames_are_taken_from_a_real_recording_and_numbered(tmp_path: Path) -> None:
+    folder = recorded(tmp_path / "recordings")
+
+    first = take_frame(folder, tmp_path / "recordings", 1, 1.0)
+    second = take_frame(folder, tmp_path / "recordings", 1, 3.0)
+
+    assert first == folder / "story-frames" / "1-1.png"
+    assert second == folder / "story-frames" / "1-2.png"
+    assert frame_size(first) == frame_size(second) == (320, 240)
+    assert not (folder / "stories").exists()
+
+
+def test_with_no_screen_shared_nothing_is_saved(tmp_path: Path) -> None:
+    folder = recorded(tmp_path / "recordings", screen=False)
+
+    assert take_frame(folder, tmp_path / "recordings", 1, 2.0) is None
+    assert not (folder / "story-frames").exists()
+
+
+@pytest.mark.parametrize("at", [0.9, 3.1, -1.0, float("nan"), float("inf")])
+def test_a_time_outside_the_story_is_refused(tmp_path: Path, at: float) -> None:
+    folder = recorded(tmp_path / "recordings", screen=False)
+
+    with pytest.raises(FramesError, match="outside story 1"):
+        take_frame(folder, tmp_path / "recordings", 1, at)
+
+
+def test_a_story_the_meeting_does_not_have_is_refused(tmp_path: Path) -> None:
+    folder = recorded(tmp_path / "recordings", screen=False)
+
+    with pytest.raises(FramesError, match="no user story 2"):
+        take_frame(folder, tmp_path / "recordings", 2, 2.0)
+
+
+def test_a_folder_that_is_not_directly_inside_recordings_is_refused(tmp_path: Path) -> None:
+    recordings = tmp_path / "recordings"
+    recordings.mkdir()
+    outside = recorded(tmp_path / "elsewhere")
+    deeper = recorded(recordings / "deeper")
+    (recordings / "link").symlink_to(outside)
+    (recordings / "empty").mkdir()
+    climbing = recordings / ".." / "elsewhere" / outside.name
+
+    for folder in (outside, deeper, recordings / "link", recordings / "empty", climbing):
+        with pytest.raises(FramesError, match="is not a meeting folder"):
+            take_frame(folder, recordings, 1, 2.0)
+
+    assert not (outside / "story-frames").exists()
+
+
+def test_a_frames_folder_that_is_a_link_is_refused(tmp_path: Path) -> None:
+    folder = recorded(tmp_path / "recordings", screen=False)
+    (tmp_path / "away").mkdir()
+    (folder / "story-frames").symlink_to(tmp_path / "away")
+
+    with pytest.raises(FramesError, match="is a link"):
+        take_frame(folder, tmp_path / "recordings", 1, 2.0)
+
+
+SHOWN = "![The form](../story-frames/1-1.png)\n\nOn screen: a form with three boxes."
+
+
+def with_frame(folder: Path, shown: str, *frames: str) -> Path:
+    """A meeting whose one story shows the text given, with the frames named."""
+    (folder / "story-frames").mkdir()
+    for frame in frames:
+        (folder / "story-frames" / frame).write_bytes(b"png")
+    text = GOOD.replace("Nothing was said.", shown, 1)
+
+    return story_folder(folder, {1: text})
+
+
+def test_a_frame_that_exists_and_is_described_passes(tmp_path: Path) -> None:
+    check_stories(with_frame(tmp_path, SHOWN, "1-1.png"))
+
+
+def test_a_frame_that_does_not_exist_is_named(tmp_path: Path) -> None:
+    with pytest.raises(CheckError, match=r"story-frames/1-1\.png does not exist"):
+        check_stories(with_frame(tmp_path, SHOWN))
+
+
+def test_another_storys_frame_is_refused(tmp_path: Path) -> None:
+    shown = SHOWN.replace("1-1.png", "2-1.png")
+
+    with pytest.raises(CheckError, match=r"2-1\.png belongs to story 2"):
+        check_stories(with_frame(tmp_path, shown, "2-1.png"))
+
+
+@pytest.mark.parametrize(
+    "shown",
+    [
+        SHOWN.split("\n")[0],
+        SHOWN.replace("On screen: a form with three boxes.", "On screen:"),
+        SHOWN.replace("On screen: a form", "A form"),
+        SHOWN.replace("The form", " "),
+    ],
+)
+def test_a_frame_without_its_description_is_refused(tmp_path: Path, shown: str) -> None:
+    with pytest.raises(CheckError, match="says what it shows"):
+        check_stories(with_frame(tmp_path, shown, "1-1.png"))
+
+
+@pytest.mark.parametrize(
+    "shown",
+    [
+        f"See {SHOWN}",
+        "![A picture](https://example.invalid/a.png)\n\nOn screen: a form.",
+        "![A frame](../frames/1.png)\n\nOn screen: a form.",
+        "[The form](../story-frames/1-1.png)",
+    ],
+)
+def test_any_other_picture_or_link_to_a_frame_is_refused(tmp_path: Path, shown: str) -> None:
+    with pytest.raises(CheckError, match="on a line of its own"):
+        check_stories(with_frame(tmp_path, shown, "1-1.png"))
+
+
+def test_the_procedures_example_of_a_frame_passes(tmp_path: Path) -> None:
+    procedure = Path(__file__).resolve().parent.parent / "procedure-story.md"
+    example = procedure.read_text(encoding="utf-8").split("```markdown\n")[2].split("```")[0]
+
+    check_stories(with_frame(tmp_path, example.strip(), "1-1.png"))

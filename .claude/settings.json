@@ -5,6 +5,7 @@
       "Write(/recordings/**)",
       "Edit(/recordings/**)",
       "Bash(uv run kaiku check *)",
+      "Bash(uv run kaiku frame *)",
       "Bash(git -C ~/github/turva fetch*)",
       "Bash(git -C ~/github/turva grep *)",
       "Bash(git -C ~/github/turva show *)",

@@ -24,7 +24,15 @@ from kaiku.clean import RECORDINGS, clean
 from kaiku.detect.check import CheckError, check_live_request, check_meeting
 from kaiku.detect.requests import write_triggers
 from kaiku.detect.trigger import KINDS, STORY_KINDS, Trigger, find_triggers, story_spans
-from kaiku.frames import Box, FramesError, crop_path, cut_crop, extract_frame, frame_path
+from kaiku.frames import (
+    Box,
+    FramesError,
+    crop_path,
+    cut_crop,
+    extract_frame,
+    frame_path,
+    frame_size,
+)
 from kaiku.handover import (
     Handover,
     HandoverError,
@@ -42,7 +50,13 @@ from kaiku.meeting import Meeting, MeetingError, load_meeting
 from kaiku.publish import PublishError, Runner, checked_gh_runner, gh_runner, publish
 from kaiku.settings import Mode, Purpose, Settings, SettingsError, load_settings
 from kaiku.sheet import Sheet, SheetError, drive_uploader, load_people, open_sheet, set_up
-from kaiku.stories import STORIES_FILE, check_stories, tell_stories, write_stories
+from kaiku.stories import (
+    STORIES_FILE,
+    check_stories,
+    take_frame,
+    tell_stories,
+    write_stories,
+)
 from kaiku.transcribe.timeline import TimedWord, build_timeline
 from kaiku.transcribe.whisper import transcribe_meeting
 
@@ -304,6 +318,18 @@ def _check(
     return 0
 
 
+def _frame(folder: Path, story: int, seconds: float) -> int:
+    frame = take_frame(folder, RECORDINGS, story, seconds)
+    if frame is None:
+        print(f"No screen was being shared at {seconds:g}s, so nothing was saved.")
+        return 0
+
+    width, height = frame_size(frame)
+    print(f"{frame} ({width} by {height} pixels)")
+
+    return 0
+
+
 def _clean(recordings: Path) -> int:
     settings = load_settings()
     deleted = clean(recordings, settings.keep_days, date.today())
@@ -425,6 +451,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="Check the user stories instead",
     )
 
+    frame = commands.add_parser(
+        "frame", help="Save what was on screen at one moment in a user story"
+    )
+    frame.add_argument("folder", type=Path)
+    frame.add_argument("story", type=int, help="The story's number")
+    frame.add_argument("seconds", type=float, help="The meeting time, inside the story")
+
     commands.add_parser(
         "sheet-check",
         help="Set up an empty business sheet, or check the one in KAIKU_SHEET_ID",
@@ -477,6 +510,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             if args.stories and args.live is not None:
                 check.error("--stories cannot be used with --live")
             return _check(args.folder, args.live, business=args.business, stories=args.stories)
+        if args.command == "frame":
+            return _frame(args.folder, args.story, args.seconds)
         if args.command == "sheet-check":
             return _sheet_check()
         if args.command == "gh-check":
