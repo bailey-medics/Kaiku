@@ -389,7 +389,7 @@ or mark-house-style.
 
 ## Phase 6: The clean-up keeps the stories
 
-- [ ] **Irreversible: this changes what Kaiku deletes.** Approved in
+- [x] **Irreversible: this changes what Kaiku deletes.** Approved in
       `/g`, 29 November 2026, so `/f` need not ask. Change `clean()` in
       `kaiku/clean.py` so that a meeting folder older than
       `KAIKU_KEEP_DAYS` with a `stories/` folder is emptied of everything
@@ -401,11 +401,11 @@ or mark-house-style.
       safety rules hold: only folders directly inside `recordings/` that
       hold a `meeting.json`, never a link. This deletes less than today,
       never more.
-- [ ] Have `kaiku clean` and the clean-up after `kaiku join` print, for
+- [x] Have `kaiku clean` and the clean-up after `kaiku join` print, for
       each folder, whether it was deleted or emptied down to its stories.
       Running it twice on the same folder must change nothing the second
       time.
-- [ ] Test it with made-up meeting folders in a temporary directory: one
+- [x] Test it with made-up meeting folders in a temporary directory: one
       past 90 days with stories, one past 90 days without, one inside 90
       days, and the same old folder cleaned twice.
 

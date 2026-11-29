@@ -346,12 +346,15 @@ def _frame(folder: Path, story: int, seconds: float) -> int:
 
 def _clean(recordings: Path) -> int:
     settings = load_settings()
-    deleted = clean(recordings, settings.keep_days, date.today())
+    cleaned = clean(recordings, settings.keep_days, date.today())
 
-    for folder in deleted:
-        print(f"Deleted {folder}")
+    for item in cleaned:
+        if item.kept_stories:
+            print(f"Emptied {item.folder}, and kept its user stories")
+        else:
+            print(f"Deleted {item.folder}")
     print(
-        f"Deleted {len(deleted)} meeting folder{'' if len(deleted) == 1 else 's'} "
+        f"Cleaned up {len(cleaned)} meeting folder{'' if len(cleaned) == 1 else 's'} "
         f"older than {settings.keep_days} days."
     )
 
@@ -484,7 +487,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="Check that gh, or the one in KAIKU_GH, uses KAIKU_GITHUB_TOKEN",
     )
 
-    tidy = commands.add_parser("clean", help="Delete meeting folders past KAIKU_KEEP_DAYS")
+    tidy = commands.add_parser(
+        "clean", help="Delete what is past KAIKU_KEEP_DAYS, keeping written stories"
+    )
     tidy.add_argument("--recordings", type=Path, default=RECORDINGS)
 
     join = commands.add_parser("join", help="Join the room in KAIKU_ROOM_LINK and record it")

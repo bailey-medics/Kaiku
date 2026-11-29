@@ -66,7 +66,8 @@ issues are written into the folder's `issues/`. Without it, they are
 opened on Turva.
 
 `uv run kaiku clean` deletes meeting folders older than
-`KAIKU_KEEP_DAYS`.
+`KAIKU_KEEP_DAYS`. In one with written user stories, it keeps
+`stories/` and `meeting.json` and deletes everything else.
 
 ## Join the call
 
