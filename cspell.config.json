@@ -16,6 +16,7 @@
     "arnie",
     "bats",
     "Chromium",
+    "crpd",
     "dataclasses",
     "diarisation",
     "dotenv",
@@ -30,6 +31,7 @@
     "kaiku",
     "Kiku",
     "Kyku",
+    "mishearings",
     "mypy",
     "pycache",
     "pyproject",
@@ -46,6 +48,7 @@
     "turva",
     "venv",
     "webm",
+    "worktrees",
     "zizmor"
   ]
 }

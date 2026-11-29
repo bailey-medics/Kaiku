@@ -2,7 +2,16 @@
 
 import pytest
 
-from kaiku.detect.trigger import KINDS, edit_distance, find_triggers
+from kaiku.detect.trigger import (
+    KINDS,
+    Kind,
+    StoryNote,
+    StorySpan,
+    edit_distance,
+    find_triggers,
+    story_spans,
+)
+from kaiku.settings import Purpose
 from kaiku.transcribe.timeline import TimedWord
 
 
@@ -97,3 +106,188 @@ def test_two_words_run_together_work_for_every_kind() -> None:
 
 def test_without_kinds_only_issues_are_heard_as_before() -> None:
     assert [t.kind for t in find_triggers(words("Ana", "Kaiku action Kaiku issue"))] == ["issue"]
+
+
+STORIES: tuple[Kind, ...] = ("issue", "story-start", "story-stop")
+
+
+def spans_in(
+    timeline: list[TimedWord], starters: tuple[str, ...] = ("Ana",)
+) -> tuple[list[StorySpan], list[StoryNote]]:
+    timeline = sorted(timeline, key=lambda w: w.at)
+
+    return story_spans(find_triggers(timeline, STORIES), timeline, starters)
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "start user story build",
+        "Start, user story. Build",
+        "start build user story",
+        "start user stories builds",
+        "start userstory build",
+        "start user-story build",
+        "start building userstories",
+        "start a user story build",
+        "start building the user story",
+        "start the build this user story",
+        "start this user story the build",
+    ],
+)
+def test_each_way_of_starting_a_story_is_heard(phrase: str) -> None:
+    triggers = find_triggers(words("Ana", f"so Kaiku {phrase} we begin"), STORIES)
+
+    assert [(t.at, t.kind) for t in triggers] == [(1.0, "story-start")]
+    assert triggers[0].phrase_end == 1.0 + len(phrase.split()) + 0.5
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "stop user story build",
+        "end user story build",
+        "stop build user story",
+        "stop user story",
+        "end the user stories",
+        "stop this userstory",
+        "stop building the user story",
+    ],
+)
+def test_each_way_of_stopping_a_story_is_heard(phrase: str) -> None:
+    triggers = find_triggers(words("Ana", f"so Kaiku {phrase} thank you"), STORIES)
+
+    assert [(t.at, t.kind) for t in triggers] == [(1.0, "story-stop")]
+    assert triggers[0].phrase_end == 1.0 + len(phrase.split()) + 0.5
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Kaiku start user story",
+        "Kaiku start user story and then build",
+        "Kaiku start build",
+        "Kaiku start user build",
+        "Kaiku please start user story build",
+        "Kaiku build user story",
+        "Kaiku stop build",
+        "Kaiku stop",
+        "Kaiku",
+        "start user story build",
+        "stop user story build",
+    ],
+)
+def test_other_words_neither_start_nor_stop_a_story(said: str) -> None:
+    assert find_triggers(words("Ana", said), STORIES) == []
+
+
+@pytest.mark.parametrize("name", ["Kaiko", "Kyku", "Kai koo"])
+def test_a_misheard_name_starts_a_story_once(name: str) -> None:
+    triggers = find_triggers(words("Ana", f"{name} start user story build"), STORIES)
+
+    assert [(t.heard, t.kind) for t in triggers] == [(name, "story-start")]
+
+
+def test_another_speaker_does_not_complete_a_story_phrase() -> None:
+    timeline = words("Ana", "Kaiku start user") + words("Bo", "story build", 3.0)
+
+    assert find_triggers(timeline, STORIES) == []
+
+
+def test_another_speaker_talking_over_a_phrase_does_not_break_it() -> None:
+    timeline = words("Ana", "Kaiku start user story build") + words("Bo", "yes go on", 1.2)
+
+    triggers = find_triggers(sorted(timeline, key=lambda w: w.at), STORIES)
+
+    assert [(t.speaker, t.kind) for t in triggers] == [("Ana", "story-start")]
+
+
+@pytest.mark.parametrize("purpose", ["dev", "business"])
+def test_no_meeting_hears_stories_yet(purpose: Purpose) -> None:
+    said = words("Ana", "Kaiku start user story build Kaiku stop user story build")
+
+    assert find_triggers(said, KINDS[purpose]) == []
+
+
+def test_a_story_runs_from_after_its_start_to_its_stop() -> None:
+    timeline = words("Ana", "Kaiku start user story build") + words("Cy", "I use paper", 10.0)
+    timeline += words("Ana", "Kaiku stop user story build bye", 20.0)
+
+    spans, notes = spans_in(timeline)
+
+    assert spans == [StorySpan(1, "Ana", 0.0, 4.5, 20.0, "stopped")]
+    assert notes == []
+
+
+def test_one_meeting_can_hold_two_stories() -> None:
+    timeline = words("Ana", "Kaiku start user story build one Kaiku stop user story")
+    timeline += words("Ana", "Kaiku start user story build two Kaiku end user story", 30.0)
+
+    spans, notes = spans_in(timeline)
+
+    assert [(s.number, s.at, s.ends_at) for s in spans] == [(1, 0.0, 6.0), (2, 30.0, 36.0)]
+    assert notes == []
+
+
+def test_a_story_with_no_stop_runs_to_the_last_word_of_the_meeting() -> None:
+    timeline = words("Ana", "Kaiku start user story build") + words("Cy", "the end", 40.0)
+
+    spans, _ = spans_in(timeline)
+
+    assert [(s.ends_at, s.ended) for s in spans] == [(41.5, "session ended")]
+
+
+def test_a_second_start_is_ignored_and_noted() -> None:
+    timeline = words("Ana", "Kaiku start user story build")
+    timeline += words("Ana", "Kaiku start user story build", 10.0)
+    timeline += words("Ana", "Kaiku stop user story build", 20.0)
+
+    spans, notes = spans_in(timeline)
+
+    assert [(s.at, s.ends_at) for s in spans] == [(0.0, 20.0)]
+    assert notes == [StoryNote("Ana", 10.0, "story-start", "a story was already open")]
+
+
+def test_a_stop_with_nothing_open_is_ignored_and_noted() -> None:
+    spans, notes = spans_in(words("Ana", "Kaiku stop user story build"))
+
+    assert spans == []
+    assert notes == [StoryNote("Ana", 0.0, "story-stop", "no story was open")]
+
+
+def test_a_start_from_somebody_not_allowed_is_ignored_and_noted() -> None:
+    spans, notes = spans_in(words("Cy", "Kaiku start user story build hello"))
+
+    assert spans == []
+    assert notes == [StoryNote("Cy", 0.0, "story-start", "not allowed to start a story")]
+
+
+def test_nobody_can_start_a_story_when_nobody_is_allowed() -> None:
+    spans, notes = spans_in(words("Ana", "Kaiku start user story build hello"), starters=())
+
+    assert spans == []
+    assert [note.reason for note in notes] == ["not allowed to start a story"]
+
+
+def test_anyone_can_stop_a_story() -> None:
+    timeline = words("Ana", "Kaiku start user story build")
+    timeline += words("Cy", "Kaiku stop user story", 10.0)
+
+    spans, notes = spans_in(timeline)
+
+    assert [(s.started_by, s.ends_at, s.ended) for s in spans] == [("Ana", 10.0, "stopped")]
+    assert notes == []
+
+
+def test_an_issue_inside_a_story_leaves_the_story_open() -> None:
+    timeline = words("Ana", "Kaiku start user story build Kaiku issue make it blue")
+    timeline += words("Ana", "Kaiku stop user story", 20.0)
+
+    spans, _ = spans_in(timeline)
+
+    assert [(s.at, s.ends_at) for s in spans] == [(0.0, 20.0)]
+    assert [t.kind for t in find_triggers(timeline, STORIES)] == [
+        "story-start",
+        "issue",
+        "story-stop",
+    ]
