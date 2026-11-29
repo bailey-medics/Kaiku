@@ -302,7 +302,7 @@ or mark-house-style.
 
 ## Phase 3: Claude writes each story
 
-- [ ] Write `procedure-story.md`, in the shape of
+- [x] Write `procedure-story.md`, in the shape of
       `procedure-business.md`: for each span in `stories.json`, write
       `stories/<n>.md` from the span's lines only, under six headings:
       who was speaking and their role, how they work now, what gets in
@@ -313,14 +313,15 @@ or mark-house-style.
       matter. Say what was said, never what Claude thinks should be
       built, and put anything unclear under its own heading rather than
       guessing. Nobody is at the keyboard, so ask nothing.
-- [ ] Add a handover for it in `kaiku/cli.py`, `_hand_over_stories()`,
+- [x] Add a handover for it in `kaiku/cli.py`, `_hand_over_stories()`,
       after the issues and the business handover, with a prompt built
       like `prompt_for_business()`. It runs only when `stories.json`
       exists.
-- [ ] Extend `kaiku check` to check each story file: one for each span,
+- [x] Extend `kaiku check`, as `kaiku check <folder> --stories`, to
+      check each story file: one for each span,
       every heading present, and no file for a span that does not exist.
       A failed check is fixed and run again, as for requests.
-- [ ] Confirm nothing publishes a story: no `gh` call, no sheet write and
+- [x] Confirm nothing publishes a story: no `gh` call, no sheet write and
       no upload reads `stories/`. Test that `publish()` and
       `publish_business()` leave it alone.
 

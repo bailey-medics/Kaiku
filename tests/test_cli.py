@@ -16,6 +16,7 @@ from kaiku.meeting import Meeting
 from kaiku.publish import Runner, publish
 from kaiku.settings import DEFAULTS, Mode, Settings
 from kaiku.sheet import COLUMNS, Sheet
+from kaiku.stories import HEADINGS
 from kaiku.transcribe.whisper import Transcript, Word, save_transcript
 from tests.test_sheet import FakeWorksheet
 
@@ -411,15 +412,41 @@ def story_meeting(folder: Path, monkeypatch: pytest.MonkeyPatch, said: str) -> N
     (folder / "meeting.json").write_text(json.dumps(manifest), encoding="utf-8")
 
 
+def write_stories_as_claude(
+    monkeypatch: pytest.MonkeyPatch, text: str | None = None
+) -> list[str | None]:
+    """Stand in for Claude, writing the text for every story. Returns the prompts it was given."""
+    body = "\n\n".join(f"## {heading}\n\nNothing was said." for heading in HEADINGS)
+    story = text if text is not None else f"# A story\n\n{body}\n"
+    prompts: list[str | None] = []
+
+    class FakeClaude:
+        def hand_over(self, folder: Path, turva: Path, prompt: str | None = None) -> None:
+            prompts.append(prompt)
+            heard = json.loads((folder / "stories.json").read_text(encoding="utf-8"))
+            (folder / "stories").mkdir(exist_ok=True)
+            for entry in heard["stories"]:
+                path = folder / "stories" / f"{entry['number']}.md"
+                path.write_text(story, encoding="utf-8")
+
+    monkeypatch.setattr("kaiku.cli.Handover", FakeClaude)
+
+    return prompts
+
+
 def test_process_writes_a_story_from_somebody_allowed(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     story_meeting(tmp_path, monkeypatch, "Kaiku start user story build hi Kaiku stop user story")
     monkeypatch.setenv("KAIKU_BUILDERS", "Ana")
+    prompts = write_stories_as_claude(monkeypatch)
 
     assert main(["process", str(tmp_path)]) == 0
 
     out = capsys.readouterr().out
+    assert len(prompts) == 1
+    assert prompts[0] is not None and "procedure-story.md" in prompts[0]
+    assert "Claude wrote 1 good user story." in out
     assert "Found 1 user story." in out
     assert "Wrote stories.json." in out
     assert "Ana, story-start" in out
@@ -431,12 +458,14 @@ def test_process_says_why_a_start_was_ignored(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     story_meeting(tmp_path, monkeypatch, "Kaiku start user story build hi")
+    prompts = write_stories_as_claude(monkeypatch)
 
     assert main(["process", str(tmp_path)]) == 0
 
     out = capsys.readouterr().out
     assert "Found 0 user stories." in out
     assert "Ignored story-start at 0.0s from Ana: not allowed to start a story." in out
+    assert prompts == []
     assert not (tmp_path / "stories.json").exists()
 
 
@@ -460,3 +489,35 @@ def test_the_live_listener_does_not_take_a_story_for_a_request(
 
     assert "issue" in kinds
     assert not {"story-start", "story-stop"} & set(kinds)
+
+
+def test_process_fails_and_says_why_when_a_story_is_not_good(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    story_meeting(tmp_path, monkeypatch, "Kaiku start user story build hi Kaiku stop user story")
+    monkeypatch.setenv("KAIKU_BUILDERS", "Ana")
+    write_stories_as_claude(monkeypatch, "# A story")
+
+    assert main(["process", str(tmp_path)]) == 1
+    assert '"## Who was speaking" is missing' in capsys.readouterr().err
+
+
+def test_check_stories_says_they_are_good(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    story_meeting(tmp_path, monkeypatch, "Kaiku start user story build hi Kaiku stop user story")
+    monkeypatch.setenv("KAIKU_BUILDERS", "Ana")
+    write_stories_as_claude(monkeypatch)
+    main(["process", str(tmp_path)])
+    capsys.readouterr()
+
+    assert main(["check", str(tmp_path), "--stories"]) == 0
+    assert capsys.readouterr().out == "The user story is good.\n"
+
+
+@pytest.mark.parametrize("other", [["--business"], ["--live", "1"]])
+def test_check_stories_cannot_be_mixed_with_the_other_checks(
+    tmp_path: Path, other: list[str]
+) -> None:
+    with pytest.raises(SystemExit):
+        main(["check", str(tmp_path), "--stories", *other])

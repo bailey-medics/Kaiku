@@ -1,12 +1,27 @@
 """Tests for kaiku.stories."""
 
+import io
 import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
+from kaiku.business import publish_business
+from kaiku.detect.check import CheckError
 from kaiku.detect.trigger import KINDS, StoryNote, find_triggers, story_spans
-from kaiku.stories import STORIES_FILE, tell_stories, write_stories
+from kaiku.publish import publish
+from kaiku.stories import (
+    HEADINGS,
+    STORIES_FILE,
+    check_stories,
+    story_path,
+    tell_stories,
+    write_stories,
+)
 from kaiku.transcribe.timeline import TimedWord
+from tests.test_business import DONE, business_folder
+from tests.test_publish import FakeGh, meeting
 
 
 def words(speaker: str, text: str, start: float = 0.0) -> list[TimedWord]:
@@ -123,3 +138,134 @@ def test_with_nobody_allowed_to_start_one_there_are_no_stories(tmp_path: Path) -
     said = words("Ana", "Kaiku start user story build hello")
 
     assert write(tmp_path, said, starters=()) is None
+
+
+GOOD = "# Home visits\n\n" + "\n\n".join(f"## {h}\n\nNothing was said." for h in HEADINGS)
+
+
+def story_folder(folder: Path, stories: dict[int, str], numbers: tuple[int, ...] = (1,)) -> Path:
+    """A meeting folder whose stories.json has the numbers, and whose stories/ has the files."""
+    content = {"stories": [{"number": n} for n in numbers], "ignored": []}
+    (folder / STORIES_FILE).write_text(json.dumps(content), encoding="utf-8")
+    (folder / "stories").mkdir()
+    for number, text in stories.items():
+        story_path(folder, number).write_text(text, encoding="utf-8")
+
+    return folder
+
+
+def test_a_good_story_for_each_number_passes(tmp_path: Path) -> None:
+    folder = story_folder(tmp_path, {1: GOOD, 3: GOOD}, numbers=(1, 3))
+
+    assert check_stories(folder) == [story_path(folder, 1), story_path(folder, 3)]
+
+
+def test_a_missing_story_is_named(tmp_path: Path) -> None:
+    with pytest.raises(CheckError, match=r"stories/2\.md is missing"):
+        check_stories(story_folder(tmp_path, {1: GOOD}, numbers=(1, 2)))
+
+
+def test_a_story_that_was_not_heard_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(CheckError, match=r"stories/2\.md is not a story"):
+        check_stories(story_folder(tmp_path, {1: GOOD, 2: GOOD}))
+
+
+@pytest.mark.parametrize("heading", HEADINGS)
+def test_a_missing_heading_is_named(tmp_path: Path, heading: str) -> None:
+    text = GOOD.replace(f"## {heading}\n", "")
+
+    with pytest.raises(CheckError, match=f'"## {heading}" is missing'):
+        check_stories(story_folder(tmp_path, {1: text}))
+
+
+def test_a_heading_with_nothing_under_it_is_named(tmp_path: Path) -> None:
+    text = GOOD.replace("## User stories\n\nNothing was said.", "## User stories\n")
+
+    with pytest.raises(CheckError, match='"## User stories" has nothing under it'):
+        check_stories(story_folder(tmp_path, {1: text}))
+
+
+@pytest.mark.parametrize("extra", ["## What to build\n\nAn app.", "## User stories\n\nAgain."])
+def test_an_extra_or_repeated_heading_is_refused(tmp_path: Path, extra: str) -> None:
+    with pytest.raises(CheckError, match="only the six headings"):
+        check_stories(story_folder(tmp_path, {1: f"{GOOD}\n\n{extra}"}))
+
+
+def test_headings_out_of_order_are_refused(tmp_path: Path) -> None:
+    body = "\n\n".join(f"## {h}\n\nNothing was said." for h in reversed(HEADINGS))
+
+    with pytest.raises(CheckError, match="in order"):
+        check_stories(story_folder(tmp_path, {1: f"# Home visits\n\n{body}"}))
+
+
+@pytest.mark.parametrize("text", ["", GOOD.removeprefix("# Home visits\n\n"), f"# \n{GOOD}"])
+def test_a_story_without_a_title_is_refused(tmp_path: Path, text: str) -> None:
+    with pytest.raises(CheckError, match="must open with a title"):
+        check_stories(story_folder(tmp_path, {1: text}))
+
+
+def test_a_meeting_with_no_stories_says_so(tmp_path: Path) -> None:
+    with pytest.raises(CheckError, match="has no user stories"):
+        check_stories(tmp_path)
+
+
+def test_the_procedure_gives_the_headings_the_check_looks_for(tmp_path: Path) -> None:
+    procedure = Path(__file__).resolve().parent.parent / "procedure-story.md"
+    example = procedure.read_text(encoding="utf-8").split("```markdown\n")[1].split("```")[0]
+
+    check_stories(story_folder(tmp_path, {1: example}))
+
+
+def guard_stories(folder: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Put a private story in the folder, and list each time anything opens it."""
+    story_folder(folder, {1: "private"})
+    opened: list[str] = []
+    real_open = io.open
+
+    def watched(file: Any, *args: Any, **kwargs: Any) -> Any:
+        if isinstance(file, str | Path):
+            path = Path(file)
+            if path.name == STORIES_FILE or path.parent.name == "stories":
+                opened.append(str(path))
+
+        return real_open(file, *args, **kwargs)
+
+    monkeypatch.setattr("io.open", watched)
+
+    return opened
+
+
+def test_the_guard_sees_a_story_being_opened(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened = guard_stories(tmp_path, monkeypatch)
+
+    story_path(tmp_path, 1).read_text(encoding="utf-8")
+
+    assert opened == [str(story_path(tmp_path, 1))]
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_publishing_issues_never_opens_a_story(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dry_run: bool
+) -> None:
+    held = meeting(tmp_path)
+    opened = guard_stories(tmp_path, monkeypatch)
+    gh = FakeGh()
+
+    publish(held, "example/turva", dry_run=dry_run, run=gh)
+
+    assert opened == []
+    assert "stories" not in json.dumps([call[1:] for call in gh.calls]).replace(str(tmp_path), "")
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_filling_the_sheet_never_opens_a_story(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dry_run: bool
+) -> None:
+    held, sheet, _ = business_folder(tmp_path, ticks=[DONE])
+    opened = guard_stories(tmp_path, monkeypatch)
+
+    publish_business(held, sheet, {"Bo": "Bo B"}, uploader=None, dry_run=dry_run)
+
+    assert opened == []

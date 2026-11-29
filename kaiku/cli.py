@@ -25,7 +25,13 @@ from kaiku.detect.check import CheckError, check_live_request, check_meeting
 from kaiku.detect.requests import write_triggers
 from kaiku.detect.trigger import KINDS, STORY_KINDS, Trigger, find_triggers, story_spans
 from kaiku.frames import Box, FramesError, crop_path, cut_crop, extract_frame, frame_path
-from kaiku.handover import Handover, HandoverError, prompt_for_business, prompt_for_final
+from kaiku.handover import (
+    Handover,
+    HandoverError,
+    prompt_for_business,
+    prompt_for_final,
+    prompt_for_stories,
+)
 from kaiku.joiner.browser import record, until_stopped
 from kaiku.joiner.store import MeetingStore
 from kaiku.live.chunks import ChunkError, live_model, measure_speed
@@ -36,7 +42,7 @@ from kaiku.meeting import Meeting, MeetingError, load_meeting
 from kaiku.publish import PublishError, Runner, checked_gh_runner, gh_runner, publish
 from kaiku.settings import Mode, Purpose, Settings, SettingsError, load_settings
 from kaiku.sheet import Sheet, SheetError, drive_uploader, load_people, open_sheet, set_up
-from kaiku.stories import tell_stories, write_stories
+from kaiku.stories import STORIES_FILE, check_stories, tell_stories, write_stories
 from kaiku.transcribe.timeline import TimedWord, build_timeline
 from kaiku.transcribe.whisper import transcribe_meeting
 
@@ -104,6 +110,9 @@ def _process(folder: Path, *, fresh: bool, dry_run: bool) -> int:
 
     if meeting.purpose == "business":
         _hand_over_business(meeting, settings, frame_of, dry_run=dry_run)
+
+    if (meeting.folder / STORIES_FILE).is_file():
+        _hand_over_stories(meeting, settings)
 
     return 0
 
@@ -211,6 +220,15 @@ def _hand_over_business(
         print(f"Wrote the changes into {CHANGES} instead of the sheet.")
 
 
+def _hand_over_stories(meeting: Meeting, settings: Settings) -> None:
+    """Have Claude write each user story. They stay in the folder: nothing publishes them."""
+    print("Handing the user stories to Claude in the kaiku session.")
+    Handover().hand_over(meeting.folder, settings.turva_path, prompt_for_stories(meeting.folder))
+
+    written = check_stories(meeting.folder)
+    print(f"Claude wrote {len(written)} good user stor{'y' if len(written) == 1 else 'ies'}.")
+
+
 def _speed(folder: Path) -> int:
     settings = load_settings()
     meeting = load_meeting(folder)
@@ -255,7 +273,14 @@ def _gh_check() -> int:
     return 0
 
 
-def _check(folder: Path, live: int | None = None, *, business: bool = False) -> int:
+def _check(
+    folder: Path, live: int | None = None, *, business: bool = False, stories: bool = False
+) -> int:
+    if stories:
+        count = len(check_stories(folder))
+        print("The user story is good." if count == 1 else f"All {count} user stories are good.")
+        return 0
+
     if business and live is not None:
         settings = load_settings()
         check_live_business(folder, live, load_people(settings.people))
@@ -388,10 +413,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="N",
         help="Check only request N, written during the meeting, against live/triggers.json",
     )
-    check.add_argument(
+    what = check.add_mutually_exclusive_group()
+    what.add_argument(
         "--business",
         action="store_true",
         help="Check the actions and ticks of a business meeting instead",
+    )
+    what.add_argument(
+        "--stories",
+        action="store_true",
+        help="Check the user stories instead",
     )
 
     commands.add_parser(
@@ -443,7 +474,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "speed":
             return _speed(args.folder)
         if args.command == "check":
-            return _check(args.folder, args.live, business=args.business)
+            if args.stories and args.live is not None:
+                check.error("--stories cannot be used with --live")
+            return _check(args.folder, args.live, business=args.business, stories=args.stories)
         if args.command == "sheet-check":
             return _sheet_check()
         if args.command == "gh-check":
