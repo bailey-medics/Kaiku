@@ -270,16 +270,19 @@ or mark-house-style.
 
 ## Phase 2: Writing what each story heard
 
-- [ ] Add `story-start` and `story-stop` to every purpose in `KINDS`, so
-      dev and business meetings both hear them. Update `procedure.md` and
+- [x] Add `story-start` and `story-stop` to every purpose in `KINDS`, so
+      dev and business meetings both hear them. `kaiku join` leaves them
+      out of the live listener until Phase 5: its queue takes anything
+      that is not an issue for a business action, so it would hand a
+      story over as one. Found while building. Update `procedure.md` and
       `procedure-business.md` to say these kinds belong to neither
       procedure and are to be left alone, as `action` and `done` already
       are in `procedure.md`.
-- [ ] Add the `KAIKU_BUILDERS` setting: the speakers who may start a
+- [x] Add the `KAIKU_BUILDERS` setting: the speakers who may start a
       story, by their names in the call, separated by commas and matched
       whole. It is empty by default, so there are no stories until it is
       set. A name in the call does not prove who is speaking.
-- [ ] Have `kaiku process` write `stories.json` to the meeting folder
+- [x] Have `kaiku process` write `stories.json` to the meeting folder
       when a meeting has a story: each span from Phase 1 with what every
       speaker said inside it, plus the notes on any ignored start or
       stop. Build its lines from the timeline's words, starting after the
@@ -287,9 +290,11 @@ or mark-house-style.
       `triggers.json` has, would not do: one line can hold a long speech
       that runs past either phrase. A "Kaiku issue" inside a span stays
       in its lines, and is still found and handled as an issue as before.
-      With no stories, no file is written, and the run prints that none
+      A story in which nothing was said is noted, not written. With no
+      stories, no file is written, an old one is removed, and the run
+      prints that none
       were heard, as it does for each kind.
-- [ ] Test it with a made-up meeting: the file's shape, a story with an
+- [x] Test it with a made-up meeting: the file's shape, a story with an
       issue inside it, a meeting with none, and nobody allowed to start
       one. Test that nothing said before the start or after the stop is
       in its lines, by any speaker, even when one line runs past either

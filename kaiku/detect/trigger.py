@@ -32,9 +32,12 @@ Kind = Literal["issue", "action", "done", "story-start", "story-stop"]
 
 # The kinds each purpose listens for.
 KINDS: dict[Purpose, tuple[Kind, ...]] = {
-    "dev": ("issue",),
-    "business": ("issue", "action", "done"),
+    "dev": ("issue", "story-start", "story-stop"),
+    "business": ("issue", "action", "done", "story-start", "story-stop"),
 }
+
+# The kinds that mark out a story, rather than ask for something.
+STORY_KINDS: tuple[Kind, ...] = ("story-start", "story-stop")
 
 # The words heard as each kind that is one word, plurals included.
 SPOKEN: dict[Kind, tuple[str, ...]] = {
@@ -58,7 +61,12 @@ ARTICLES = ("a", "the", "this")
 LONGEST_PHRASE = 6
 
 Ending = Literal["stopped", "session ended"]
-Ignored = Literal["a story was already open", "no story was open", "not allowed to start a story"]
+Ignored = Literal[
+    "a story was already open",
+    "no story was open",
+    "not allowed to start a story",
+    "nothing was said",
+]
 
 
 @dataclass(frozen=True)

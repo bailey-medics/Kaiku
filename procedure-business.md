@@ -23,7 +23,10 @@ where something is unclear, say so in what you write.
 - **The people map** - `~/.config/kaiku/people.json`, mapping each
   speaker's name in the call to their name in the sheet.
 
-Leave the recordings, transcripts and frames alone.
+Leave the recordings, transcripts and frames alone. Leave alone, too, any
+entry in `triggers.json` whose `kind` is `story-start` or `story-stop`,
+and `stories.json`: they are for user stories, and belong to neither
+this procedure nor `procedure.md`.
 
 ## For each `action` trigger
 

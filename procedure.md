@@ -24,6 +24,11 @@ In a business meeting, `triggers.json` also holds entries whose `kind` is
 them, in a handover of their own. Follow this procedure only for the
 entries whose `kind` is `issue`, or which have no `kind`.
 
+In any meeting, `triggers.json` may also hold entries whose `kind` is
+`story-start` or `story-stop`. They mark out a user story and belong to
+neither procedure, so leave them alone, and leave `stories.json` alone
+too. A "Kaiku issue" said inside a story is still an issue.
+
 ## For each trigger
 
 1. **Decide where the request ends.** There is no closing phrase. Read the

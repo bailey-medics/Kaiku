@@ -203,10 +203,10 @@ def test_another_speaker_talking_over_a_phrase_does_not_break_it() -> None:
 
 
 @pytest.mark.parametrize("purpose", ["dev", "business"])
-def test_no_meeting_hears_stories_yet(purpose: Purpose) -> None:
+def test_every_meeting_hears_stories(purpose: Purpose) -> None:
     said = words("Ana", "Kaiku start user story build Kaiku stop user story build")
 
-    assert find_triggers(said, KINDS[purpose]) == []
+    assert [t.kind for t in find_triggers(said, KINDS[purpose])] == ["story-start", "story-stop"]
 
 
 def test_a_story_runs_from_after_its_start_to_its_stop() -> None:

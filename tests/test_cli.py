@@ -395,3 +395,68 @@ def test_gh_check_with_no_token_says_gh_uses_its_own_sign_in(
 ) -> None:
     assert main(["gh-check"]) == 0
     assert "uses its own sign-in" in capsys.readouterr().out
+
+
+def story_meeting(folder: Path, monkeypatch: pytest.MonkeyPatch, said: str) -> None:
+    """A meeting with one person, Ana, who says each word a second after the last."""
+    spoken = tuple(Word(word, float(i), i + 0.5) for i, word in enumerate(said.split()))
+
+    def fake_transcribe(meeting: Meeting, settings: Settings, *, fresh: bool) -> list[Transcript]:
+        return [Transcript(speaker="Ana", model="tiny.en", words=spoken)]
+
+    monkeypatch.setattr("kaiku.cli.transcribe_meeting", fake_transcribe)
+    (folder / "ana.webm").write_bytes(b"audio")
+    person = {"name": "Ana", "audio": "ana.webm", "started_at": "2026-12-04T14:00:03Z"}
+    manifest = {"date": "2026-12-04", "participants": [person]}
+    (folder / "meeting.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+
+def test_process_writes_a_story_from_somebody_allowed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    story_meeting(tmp_path, monkeypatch, "Kaiku start user story build hi Kaiku stop user story")
+    monkeypatch.setenv("KAIKU_BUILDERS", "Ana")
+
+    assert main(["process", str(tmp_path)]) == 0
+
+    out = capsys.readouterr().out
+    assert "Found 1 user story." in out
+    assert "Wrote stories.json." in out
+    assert "Ana, story-start" in out
+    written = json.loads((tmp_path / "stories.json").read_text(encoding="utf-8"))
+    assert [line["text"] for line in written["stories"][0]["lines"]] == ["hi"]
+
+
+def test_process_says_why_a_start_was_ignored(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    story_meeting(tmp_path, monkeypatch, "Kaiku start user story build hi")
+
+    assert main(["process", str(tmp_path)]) == 0
+
+    out = capsys.readouterr().out
+    assert "Found 0 user stories." in out
+    assert "Ignored story-start at 0.0s from Ana: not allowed to start a story." in out
+    assert not (tmp_path / "stories.json").exists()
+
+
+@pytest.mark.parametrize("purpose", ["dev", "business"])
+def test_the_live_listener_does_not_take_a_story_for_a_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, purpose: str
+) -> None:
+    kinds: list[str] = []
+
+    def fake_start(listener: Listener) -> tuple[threading.Thread, threading.Event]:
+        kinds.extend(listener.kinds)
+        thread = threading.Thread(target=lambda: None)
+        thread.start()
+        return thread, threading.Event()
+
+    monkeypatch.setattr("kaiku.cli.start_listener", fake_start)
+    monkeypatch.setattr("kaiku.cli._open_sheet_for", lambda settings, *, dry_run: None)
+    monkeypatch.setattr("kaiku.cli.drive_uploader", lambda settings: None)
+
+    join_with_nobody(tmp_path, monkeypatch, ["--purpose", purpose], "live")
+
+    assert "issue" in kinds
+    assert not {"story-start", "story-stop"} & set(kinds)

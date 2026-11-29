@@ -23,7 +23,7 @@ from kaiku.business import (
 from kaiku.clean import RECORDINGS, clean
 from kaiku.detect.check import CheckError, check_live_request, check_meeting
 from kaiku.detect.requests import write_triggers
-from kaiku.detect.trigger import KINDS, find_triggers
+from kaiku.detect.trigger import KINDS, STORY_KINDS, Trigger, find_triggers, story_spans
 from kaiku.frames import Box, FramesError, crop_path, cut_crop, extract_frame, frame_path
 from kaiku.handover import Handover, HandoverError, prompt_for_business, prompt_for_final
 from kaiku.joiner.browser import record, until_stopped
@@ -36,7 +36,8 @@ from kaiku.meeting import Meeting, MeetingError, load_meeting
 from kaiku.publish import PublishError, Runner, checked_gh_runner, gh_runner, publish
 from kaiku.settings import Mode, Purpose, Settings, SettingsError, load_settings
 from kaiku.sheet import Sheet, SheetError, drive_uploader, load_people, open_sheet, set_up
-from kaiku.transcribe.timeline import build_timeline
+from kaiku.stories import tell_stories, write_stories
+from kaiku.transcribe.timeline import TimedWord, build_timeline
 from kaiku.transcribe.whisper import transcribe_meeting
 
 
@@ -66,8 +67,12 @@ def _process(folder: Path, *, fresh: bool, dry_run: bool) -> int:
     timeline = build_timeline(meeting, transcripts)
     found = find_triggers(timeline, KINDS[meeting.purpose])
     for kind in KINDS[meeting.purpose]:
+        if kind in STORY_KINDS:
+            continue
         count = sum(1 for trigger in found if trigger.kind == kind)
         print(f'Found {count} "Kaiku {kind}" request{"" if count == 1 else "s"}.')
+
+    _find_stories(meeting.folder, found, timeline, settings)
 
     live = live_triggers(meeting.folder)
     numbered = match_live(found, live)
@@ -81,7 +86,8 @@ def _process(folder: Path, *, fresh: bool, dry_run: bool) -> int:
         frames.append(frame)
         seen = f"frame {frame.name}" if frame else "no screen shared"
         note = "" if item.found else ", found only during the call, so kept"
-        what = f"{trigger.kind}, " if meeting.purpose == "business" else ""
+        named = meeting.purpose == "business" or trigger.kind != "issue"
+        what = f"{trigger.kind}, " if named else ""
         print(f"  {item.number}. {trigger.at:7.1f}s  {trigger.speaker}, {what}{seen}{note}")
 
     triggers = [item.trigger for item in numbered]
@@ -100,6 +106,23 @@ def _process(folder: Path, *, fresh: bool, dry_run: bool) -> int:
         _hand_over_business(meeting, settings, frame_of, dry_run=dry_run)
 
     return 0
+
+
+def _find_stories(
+    folder: Path, found: Sequence[Trigger], timeline: list[TimedWord], settings: Settings
+) -> None:
+    """Write what each user story heard, and say what was found and what was ignored."""
+    spans, notes = story_spans(found, timeline, settings.builders)
+    stories, empty = tell_stories(spans, timeline)
+    notes = sorted([*notes, *empty], key=lambda note: note.at)
+
+    print(f"Found {len(stories)} user stor{'y' if len(stories) == 1 else 'ies'}.")
+    for note in notes:
+        print(f"  Ignored {note.kind} at {note.at:.1f}s from {note.speaker}: {note.reason}.")
+
+    path = write_stories(folder, stories, notes)
+    if path is not None:
+        print(f"Wrote {path.name}.")
 
 
 def _cut_crops(
@@ -309,7 +332,9 @@ def _join(
             write_open_actions(folder, open_actions)
             print(f"Live mode also writes actions to the sheet, with {len(open_actions)} open.")
         issues_thread = issues.start()
-        listener = Listener(folder, settings, on_ready=issues.submit, kinds=KINDS[purpose])
+        # A story is not a request, and the live queue would take it for one.
+        kinds = tuple(kind for kind in KINDS[purpose] if kind not in STORY_KINDS)
+        listener = Listener(folder, settings, on_ready=issues.submit, kinds=kinds)
         listening = start_listener(listener)
 
     try:

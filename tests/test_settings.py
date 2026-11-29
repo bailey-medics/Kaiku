@@ -149,3 +149,14 @@ def test_gh_can_name_the_real_gh(tmp_path: Path) -> None:
     env.write_text("KAIKU_GH=~/bin/gh\n", encoding="utf-8")
 
     assert load_settings(env).gh == str(Path.home() / "bin" / "gh")
+
+
+def test_nobody_may_start_a_story_by_default(tmp_path: Path) -> None:
+    assert load_settings(tmp_path / "none").builders == ()
+
+
+def test_the_builders_are_split_at_commas_and_kept_whole(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    env.write_text('KAIKU_BUILDERS=" Ana Lee, Bo ,, "\n', encoding="utf-8")
+
+    assert load_settings(env).builders == ("Ana Lee", "Bo")
