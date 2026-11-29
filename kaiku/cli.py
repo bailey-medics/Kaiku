@@ -9,13 +9,8 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from kaiku.builds import (
-    BUILDS_FILE,
-    BuildError,
-    builds_root,
-    read_record,
-    record_builds,
-)
+from kaiku.build import clean_builds, start_builds, start_one
+from kaiku.builds import BUILDS_FILE, Build, BuildError, builds_root, read_record
 from kaiku.business import (
     CHANGES,
     BusinessError,
@@ -140,7 +135,7 @@ def _process(folder: Path, *, fresh: bool, dry_run: bool) -> int:
 
     if (meeting.folder / STORIES_FILE).is_file():
         _hand_over_stories(meeting, settings)
-        _record_builds(meeting.folder, settings, repositories)
+        _start_builds(meeting.folder, settings, repositories, dry_run=dry_run)
 
     return 0
 
@@ -263,16 +258,47 @@ def _hand_over_stories(meeting: Meeting, settings: Settings) -> None:
     print(f"Claude wrote {len(written)} good user stor{'y' if len(written) == 1 else 'ies'}.")
 
 
-def _record_builds(folder: Path, settings: Settings, repositories: Repositories) -> None:
-    """Record whether each story may be built, and where. Starts nothing."""
-    builds = record_builds(folder, settings.builders, repositories.checkouts)
+def describe_build(build: Build) -> str:
+    """One line on where a build has got to."""
+    story, where = f"User story {build.story}", Path(build.worktree).name
+
+    if build.state == "accepted":
+        return f"{story} is to be built in {build.repository}."
+    if build.state == "refused":
+        return f"{story} will not be built: {build.reason}."
+    if build.state == "started" and not build.reason:
+        return f"{story} is being built in {where}, as build {build.id}."
+    if build.state == "started":
+        return f"{story} was handed to {where}, as build {build.id}: {build.reason}."
+
+    if build.state == "waiting":
+        return f"{story} is waiting in {where}: {build.reason}."
+
+    return f"{story} was not built: {build.reason or 'it was stopped before it was sent'}."
+
+
+def _start_builds(
+    folder: Path, settings: Settings, repositories: Repositories, *, dry_run: bool
+) -> None:
+    """Start each story's build and carry on. One that fails never fails the meeting."""
+    builds = start_builds(folder, RECORDINGS, settings, repositories.checkouts, dry_run=dry_run)
 
     for build in builds:
-        if build.state == "refused":
-            print(f"  User story {build.story} will not be built: {build.reason}.")
-        else:
-            print(f"  User story {build.story} is to be built in {build.repository}.")
+        print(f"  {describe_build(build)}")
+        if build.state in ("failed", "waiting"):
+            print(f"    To try again: kaiku build {folder} {build.story}")
     print(f"Wrote {BUILDS_FILE}.")
+    if dry_run:
+        print("This is a dry run, so no build was started.")
+
+
+def _build(folder: Path, number: int) -> int:
+    settings = load_settings()
+    checkouts = load_repositories(settings).checkouts
+    build = start_one(folder, number, RECORDINGS, settings, checkouts)
+    print(describe_build(build))
+
+    return 0 if build.state == "started" else 1
 
 
 def _check_build(id: str) -> int:
@@ -402,6 +428,10 @@ def _clean(recordings: Path) -> int:
         f"older than {settings.keep_days} days."
     )
 
+    builds = clean_builds(builds_root(), settings.keep_days, date.today())
+    if builds:
+        print(f"Deleted {len(builds)} old build record{'' if len(builds) == 1 else 's'}.")
+
     return 0
 
 
@@ -527,6 +557,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     frame.add_argument("story", type=int, help="The story's number")
     frame.add_argument("seconds", type=float, help="The meeting time, inside the story")
 
+    build = commands.add_parser(
+        "build", help="Start a user story's build that failed or is waiting"
+    )
+    build.add_argument("folder", type=Path)
+    build.add_argument("story", type=int, help="The story's number")
+
     check_build = commands.add_parser(
         "check-build",
         help="Look for private details Kaiku knows in what a build has changed",
@@ -587,6 +623,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _check(args.folder, args.live, business=args.business, stories=args.stories)
         if args.command == "frame":
             return _frame(args.folder, args.story, args.seconds)
+        if args.command == "build":
+            return _build(args.folder, args.story)
         if args.command == "check-build":
             return _check_build(args.id)
         if args.command == "sheet-check":

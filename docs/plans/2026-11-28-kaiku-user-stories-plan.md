@@ -549,7 +549,10 @@ Lands in mark-house-style. Nothing uses this file until Phase 10.
         answers only the session, and everything else under `/api/` is a
         404. Add a typed `parameters.mockApi`, a list of method, path and
         response, set for each story as `mockUser` is, and matched
-        exactly. Anything not listed is still a 404, never a real request, and one story's data never reaches another, on a docs page included. The stories on a docs page share one `fetch`, so each of these has its own frame there.
+        exactly. Anything not listed is still a 404, never a real
+        request, and one story's data never reaches another, on a docs
+        page included. The stories on a docs page share one `fetch`, so
+        each of these has its own frame there.
       - **A page's address** - the preview's only route is `*`, so a page
         that takes a slug from its address gets none. Add
         `parameters.routePattern`, `*` by default, beside `routerPath`.
@@ -698,36 +701,45 @@ Lands in mark-house-style.
 
 ## Phase 12: Handing the build to a worktree
 
-- [ ] Add `kaiku/build.py`, run from `kaiku process` once `builds.json`
+- [x] Add `kaiku/build.py`, run from `kaiku process` once `builds.json`
       is written. For each accepted build it finds a free worktree with
       Phase 7's script, or makes one with Phase 8's, and writes a
       `build.json` to `~/.local/state/kaiku/builds/<id>/`, readable only
       by Mark's user. It holds the id, date, repository, worktree,
       reservation, the meeting folder and the path of its one story. It
       holds no story text, so each story stays in one place. The id is
-      random and says nothing about the meeting. Then it starts the build
-      and carries on: it must not wait for the build, as
-      `Handover.hand_over()` waits for its turn. Kaiku's Python does
-      this, so its Claude session still cannot change Turva.
-- [ ] Record each build in `builds.json` as reserved, waiting, started or
+      random and says nothing about the meeting. The scripts get none of
+      Kaiku's tokens or settings. Only a meeting directly inside
+      `recordings/` is built. Then it starts the build and carries on: it
+      must not wait for the build, as `Handover.hand_over()` waits for
+      its turn. Kaiku's Python does this, so its Claude session still
+      cannot change Turva.
+- [x] Record each build in `builds.json` as reserved, waiting, started or
       failed, with its id and worktree, saving before each step and
       replacing the file whole. A build that may have started is never
-      sent again by itself. One failure stops neither the other builds
-      nor the meeting. Print each result, and send a banner, with nothing
+      sent again by itself. So it is saved as started before it is sent,
+      and changed only if the script says nothing was sent. After a
+      crash, one still saved as reserved was never sent, so the next
+      `kaiku process` picks it up. Only one Kaiku at a time works on a
+      meeting's builds. One failure stops neither the other builds nor
+      the meeting. Print each result, and send a banner, with nothing
       from the story in it, for any build that failed or is waiting.
-- [ ] Add `kaiku build <meeting folder> <story number>`, for Mark to
+- [x] Add `kaiku build <meeting folder> <story number>`, for Mark to
       start one that failed or is waiting. It refuses one that has
       started, and checks the story, who started it, the approved list
-      and the worktree again. A `kaiku process` dry run starts nothing
-      and reserves nothing.
-- [ ] **Irreversible: this deletes files.** Approved in `/g`, 29 November
+      and the worktree again. It uses the worktree the build still holds,
+      or finds another once that reservation is released. One that may
+      have started counts as started, so it is refused too. A `kaiku
+      process` dry run starts nothing and reserves nothing.
+- [x] **Irreversible: this deletes files.** Approved in `/g`, 29 November
       2026, so `/f` need not ask. Have the clean-up also delete each
       folder in `~/.local/state/kaiku/builds/` older than
       `KAIKU_KEEP_DAYS`, by the date in its `build.json`, and nothing
-      else. It skips links, and any build whose reservation is still
-      held. `builds.json` already goes with the meeting's other files in
-      Phase 6. It never touches a worktree, or a story.
-- [ ] Test with stand-ins for the scripts: a free worktree, a new one,
+      else. It skips links, records it cannot read, and any build whose
+      reservation is still held. It deletes none when the reservations
+      cannot be read. `builds.json` already goes with the meeting's other
+      files in Phase 6. It never touches a worktree, or a story.
+- [x] Test with stand-ins for the scripts: a free worktree, a new one,
       one that cannot be made, a crash between steps, a second run, a
       waiting build started by hand, a dry run, private file permissions,
       no story text in `build.json`, and which folders the clean-up

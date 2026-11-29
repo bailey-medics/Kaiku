@@ -25,8 +25,13 @@ RECORD_FILE = "build.json"
 # The ids scripts/worktree/start_build.py in mark-house-style allows.
 BUILD_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,31}")
 
-# accepted: it may be built. refused: it may not, and the reason says why.
-BuildState = Literal["accepted", "refused"]
+# accepted: it may be built, and nothing has been tried yet.
+# refused: it may not be built, and the reason says why.
+# reserved: it has an id, and a worktree or is getting one. Nothing was sent.
+# waiting: a person is needed first. Nothing was sent.
+# started: it was sent, or may have been, so it is never sent again.
+# failed: something went wrong. Nothing was sent.
+BuildState = Literal["accepted", "refused", "reserved", "waiting", "started", "failed"]
 BUILD_STATES: tuple[BuildState, ...] = get_args(BuildState)
 
 NOT_RECOGNISED = "the repository named was not recognised"
@@ -48,6 +53,9 @@ class Build:
     repository: str | None
     state: BuildState
     reason: str = ""
+    id: str = ""
+    worktree: str = ""
+    reservation: str = ""
 
 
 @dataclass(frozen=True)

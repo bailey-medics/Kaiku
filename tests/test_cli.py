@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from kaiku.builds import builds_root
 from kaiku.cli import choose_mode, main
 from kaiku.detect.check import TEXT_FIELDS
 from kaiku.joiner.store import MeetingStore
@@ -19,7 +20,8 @@ from kaiku.settings import DEFAULTS, Mode, Settings
 from kaiku.sheet import COLUMNS, Sheet
 from kaiku.stories import HEADINGS
 from kaiku.transcribe.whisper import Transcript, Word, save_transcript
-from tests.test_builds import write_record
+from tests.test_build import Scripts
+from tests.test_builds import RECORD, write_record
 from tests.test_private import PEOPLE, made_up_build, put
 from tests.test_sheet import FakeWorksheet
 from tests.test_stories import GOOD, recorded, story_folder
@@ -602,7 +604,7 @@ def test_process_records_where_each_story_is_built_or_why_not(
     monkeypatch.setenv("KAIKU_BUILDERS", "Ana")
     prompts = write_stories_as_claude(monkeypatch)
 
-    assert main(["process", str(tmp_path)]) == 0
+    assert main(["process", str(tmp_path), "--dry-run"]) == 0
 
     out = capsys.readouterr().out
     assert len(prompts) == 1
@@ -622,11 +624,11 @@ def test_process_hears_a_listed_mishearing_and_a_second_run_keeps_the_build(
     monkeypatch.setenv("KAIKU_BUILDERS", "Ana")
     write_stories_as_claude(monkeypatch)
     story_meeting(tmp_path, monkeypatch, "Kaiku start user story build in udder hi")
-    assert main(["process", str(tmp_path)]) == 0
+    assert main(["process", str(tmp_path), "--dry-run"]) == 0
     assert builds_in(tmp_path) == [(1, "other-app", "accepted")]
 
     story_meeting(tmp_path, monkeypatch, "Kaiku start user story build hi")
-    assert main(["process", str(tmp_path)]) == 0
+    assert main(["process", str(tmp_path), "--dry-run"]) == 0
     assert builds_in(tmp_path) == [(1, "other-app", "accepted")]
 
 
@@ -683,3 +685,68 @@ def test_check_build_gives_the_file_and_line_and_never_the_name(
     people.write_text("{", encoding="utf-8")
     assert main(["check-build", record.id]) == 1
     assert "not valid JSON" in capsys.readouterr().err
+
+
+def ready_meeting(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Scripts]:
+    """A meeting directly inside recordings/, with stand-ins for Claude and every script."""
+    folder = tmp_path / "recordings" / "2026-12-04-1400"
+    folder.mkdir(parents=True)
+    story_meeting(folder, monkeypatch, "Kaiku start user story build hi")
+    write_stories_as_claude(monkeypatch)
+    scripts = Scripts(tmp_path, monkeypatch)
+    checkout = tmp_path / "turva"
+    checkout.mkdir()
+    monkeypatch.setenv("KAIKU_TURVA_PATH", str(checkout))
+    monkeypatch.setenv("KAIKU_BUILDERS", "Ana")
+    monkeypatch.setattr("kaiku.cli.RECORDINGS", tmp_path / "recordings")
+    monkeypatch.setattr("kaiku.build.Tools", lambda: scripts.tools)
+
+    return folder, scripts
+
+
+def test_process_starts_each_build_once_and_never_in_a_dry_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder, scripts = ready_meeting(tmp_path, monkeypatch)
+
+    assert main(["process", str(folder), "--dry-run"]) == 0
+    assert scripts.ran == []
+    assert "This is a dry run, so no build was started." in capsys.readouterr().out
+
+    assert main(["process", str(folder)]) == 0
+    assert "User story 1 is being built in turva-2, as build " in capsys.readouterr().out
+    assert main(["process", str(folder)]) == 0
+    assert scripts.ran == ["free", "start"]
+
+
+def test_a_failed_build_does_not_fail_the_meeting_and_can_be_started_by_hand(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder, scripts = ready_meeting(tmp_path, monkeypatch)
+    scripts.start = ("waiting", "somebody is needed")
+
+    assert main(["process", str(folder)]) == 0
+    out = capsys.readouterr().out
+    assert "User story 1 is waiting in turva-2: somebody is needed." in out
+    assert f"To try again: kaiku build {folder} 1" in out
+
+    assert main(["build", str(folder), "1"]) == 1
+    scripts.start = ("started", "")
+    assert main(["build", str(folder), "1"]) == 0
+    assert "is being built in turva-2" in capsys.readouterr().out
+
+    assert main(["build", str(folder), "1"]) == 1
+    assert "has already started, or may have" in capsys.readouterr().err
+
+
+def test_the_clean_up_says_how_many_build_records_it_deleted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scripts = Scripts(tmp_path, monkeypatch)
+    monkeypatch.setattr("kaiku.build.Tools", lambda: scripts.tools)
+    write_record(builds_root(), {**asdict(RECORD), "date": "2020-01-01T09:00:00+00:00"})
+
+    assert main(["clean", "--recordings", str(tmp_path / "none")]) == 0
+
+    assert "Deleted 1 old build record." in capsys.readouterr().out
+    assert list(builds_root().iterdir()) == []
