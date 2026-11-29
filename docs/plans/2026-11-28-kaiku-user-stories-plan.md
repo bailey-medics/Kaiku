@@ -634,9 +634,10 @@ Lands in mark-house-style.
       message, and gives no patterns for it. `Bash(git push *)` would
       miss `git -C <path> push` too. So the skill's header also starts
       `claude/hooks/block-publishing.py`, which the documentation says
-      runs until `/clear`. The hook is tested on its own, but not yet
-      inside Claude Code. These rules lower the risk and do not fence the
-      session in, so the approved list and Mark's review stay.
+      runs until `/clear`. The hook is tested on its own, and a commit
+      was tried inside Claude Code, as "After the run" says. These rules
+      lower the risk and do not fence the session in, so the approved
+      list and Mark's review stay.
 - [x] End the build with the repository's checks, then Phase 11's `kaiku
       check-build <id>`, run with `uv run --project ~/github/kaiku`.
       Remove any private detail it finds and run it again. Report the
@@ -768,17 +769,22 @@ Lands in mark-house-style.
 
 ## After the run
 
-- [ ] Run `scripts/install.sh` in mark-house-style, for the new skill and
+- [x] Run `scripts/install.sh` in mark-house-style, for the new skill and
       hook, then restart Claude in each numbered Turva worktree. Until
-      then one with Claude running counts as in use.
-- [ ] Before setting `KAIKU_BUILDERS`, check that Claude Code runs the
+      then one with Claude running counts as in use. Done on 29 November
+      2026. No Claude was running in either one, so none needed a
+      restart.
+- [x] Before setting `KAIKU_BUILDERS`, check that Claude Code runs the
       build skill's hook. `/f` could not: its test session was refused.
       In a throwaway repository with no remote, put a copy of the skill's
       header on a small test skill, type that skill's name, and have it
       try `git -C . commit --allow-empty -m test`. The hook's message
       must refuse it, both then and after another message, and stop
-      refusing it after `/clear`.
-- [ ] Set `KAIKU_BUILDERS` in Kaiku's `.env`.
+      refusing it after `/clear`. Done on 29 November 2026 in Claude Code
+      2.1.332, without its interactive screen and with its normal
+      permission checks. All three were as expected. Pushes, `gh` and the
+      stack recipes are covered only by the hook's own tests.
+- [x] Set `KAIKU_BUILDERS` in Kaiku's `.env`. Done on 29 November 2026.
 - [ ] Try it on a test call with a made-up story, since every story is
       built. Say "Kaiku, start user story build in Turva", describe a way
       of working and a better one while showing a screen and saying "you
