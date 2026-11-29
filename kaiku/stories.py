@@ -7,13 +7,17 @@ meeting folder and are never published.
 
 A story can show what a speaker had on screen. Its frames are kept in
 story-frames/, apart from the story, so they can be deleted before it is.
+
+A story keeps its number for good, through the call, the final pass and any
+later run, because its build is recorded under it. story-numbers.json
+remembers every number given and the story it belongs to.
 """
 
 import json
 import os
 import re
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +30,11 @@ from kaiku.transcribe.timeline import TimedWord
 
 STORIES_FILE = "stories.json"
 STORIES_FOLDER = "stories"
+NUMBERS_FILE = "story-numbers.json"
 FRAMES_FOLDER = "story-frames"
+
+# A start by the same speaker within this of a known story's is that story.
+MATCH_SECONDS = 5.0
 
 # A line ends with its sentence, or after this many words, so its time is
 # close to the moment anything in it was said.
@@ -102,33 +110,124 @@ def tell_stories(
     return stories, empty
 
 
+def story_entry(story: Story) -> dict[str, Any]:
+    """The story as stories.json and live/stories.json hold it."""
+    span = story.span
+
+    return {
+        "number": span.number,
+        "started_by": span.started_by,
+        "at": round(span.at, 2),
+        "starts_at": round(span.starts_at, 2),
+        "ends_at": round(span.ends_at, 2),
+        "ended": span.ended,
+        "lines": [
+            {"speaker": line.speaker, "at": round(line.at, 2), "text": line.text}
+            for line in story.lines
+        ],
+    }
+
+
+def _entries(path: Path) -> list[dict[str, Any]]:
+    """The stories in a stories file, or none when there is no file."""
+    if not path.is_file():
+        return []
+
+    stories: list[dict[str, Any]] = json.loads(path.read_text(encoding="utf-8"))["stories"]
+
+    return stories
+
+
+def live_stories_path(folder: Path) -> Path:
+    return folder / "live" / STORIES_FILE
+
+
+def number_stories(folder: Path, stories: Sequence[Story]) -> list[Story]:
+    """Give each story its number for good, and remember any new ones.
+
+    A story is known by who started it and when, never by its place in the
+    list. A number is never given to a second story, even when the first is
+    not heard again.
+    """
+    path = folder / NUMBERS_FILE
+    known: list[dict[str, Any]] = []
+    if path.is_file():
+        known = json.loads(path.read_text(encoding="utf-8"))
+
+    unmatched = list(known)
+    remembered = len(known)
+    numbered: list[Story] = []
+
+    for story in stories:
+        span = story.span
+        near = [
+            entry
+            for entry in unmatched
+            if entry["started_by"] == span.started_by
+            and abs(entry["at"] - span.at) <= MATCH_SECONDS
+        ]
+
+        if near:
+            entry = min(near, key=lambda entry: abs(entry["at"] - span.at))
+            unmatched.remove(entry)
+        else:
+            number = max((int(entry["number"]) for entry in known), default=0) + 1
+            entry = {"number": number, "started_by": span.started_by, "at": round(span.at, 2)}
+            known.append(entry)
+
+        numbered.append(replace(story, span=replace(span, number=int(entry["number"]))))
+
+    if len(known) > remembered:
+        new = path.with_suffix(".new")
+        new.write_text(json.dumps(known, indent=1), encoding="utf-8")
+        new.replace(path)
+
+    return numbered
+
+
+def kept_stories(folder: Path, found: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The stories known before and not found this time, which are kept as they were.
+
+    One that overlaps a story that was found is now part of it, so it is
+    left out, and its write-up is moved to live/ rather than deleted.
+    """
+    before = {int(entry["number"]): entry for entry in _entries(live_stories_path(folder))}
+    before.update({int(entry["number"]): entry for entry in _entries(folder / STORIES_FILE)})
+    numbers = {int(entry["number"]) for entry in found}
+    kept: list[dict[str, Any]] = []
+
+    for number, entry in sorted(before.items()):
+        if number in numbers:
+            continue
+
+        overlaps = any(
+            entry["starts_at"] < other["ends_at"] and other["starts_at"] < entry["ends_at"]
+            for other in found
+        )
+        if not overlaps:
+            kept.append(entry)
+            continue
+
+        written = story_path(folder, number)
+        if written.is_file():
+            retired = folder / "live" / f"story-{number}.md"
+            retired.parent.mkdir(exist_ok=True)
+            written.replace(retired)
+
+    return kept
+
+
 def write_stories(
     folder: Path, stories: Sequence[Story], notes: Sequence[StoryNote]
 ) -> Path | None:
-    """Write stories.json. With no stories there is no file, not even an old one."""
+    """Write stories.json, with any story known before. With none there is no file."""
     path = folder / STORIES_FILE
+    found = [story_entry(story) for story in stories]
+    entries = sorted([*found, *kept_stories(folder, found)], key=lambda entry: entry["at"])
 
-    if not stories:
+    if not entries:
         path.unlink(missing_ok=True)
         return None
-
-    entries = []
-    for story in stories:
-        span = story.span
-        entries.append(
-            {
-                "number": span.number,
-                "started_by": span.started_by,
-                "at": round(span.at, 2),
-                "starts_at": round(span.starts_at, 2),
-                "ends_at": round(span.ends_at, 2),
-                "ended": span.ended,
-                "lines": [
-                    {"speaker": line.speaker, "at": round(line.at, 2), "text": line.text}
-                    for line in story.lines
-                ],
-            }
-        )
 
     ignored = [{**asdict(note), "at": round(note.at, 2)} for note in notes]
     content = json.dumps({"stories": entries, "ignored": ignored}, indent=1)
@@ -137,19 +236,30 @@ def write_stories(
     return path
 
 
+def write_live_story(folder: Path, story: Story) -> dict[str, Any]:
+    """Add a story that stopped during the call to live/stories.json, and return its entry."""
+    path = live_stories_path(folder)
+    entry = story_entry(story)
+    content = {"stories": [*_entries(path), entry], "ignored": []}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(content, indent=1), encoding="utf-8")
+
+    return entry
+
+
 def story_path(folder: Path, number: int) -> Path:
     return folder / STORIES_FOLDER / f"{number}.md"
 
 
 def read_stories(folder: Path) -> list[dict[str, Any]]:
-    """The stories in stories.json, or a CheckError when there is no file."""
+    """The meeting's stories, from the call's own file until there is a final one."""
     path = folder / STORIES_FILE
+    if not path.is_file():
+        path = live_stories_path(folder)
     if not path.is_file():
         raise CheckError(f"{folder} has no {STORIES_FILE}, so it has no user stories.")
 
-    stories: list[dict[str, Any]] = json.loads(path.read_text(encoding="utf-8"))["stories"]
-
-    return stories
+    return _entries(path)
 
 
 def real_meeting_folder(folder: Path, recordings: Path) -> Path:
@@ -270,3 +380,14 @@ def check_stories(folder: Path) -> list[Path]:
             raise CheckError(f"{STORIES_FOLDER}/{path.name} is not a story in {STORIES_FILE}.")
 
     return paths
+
+
+def check_live_story(folder: Path, number: int) -> Path:
+    """Check the one story Claude wrote during the meeting, against live/stories.json."""
+    if not any(entry["number"] == number for entry in _entries(live_stories_path(folder))):
+        raise CheckError(f"live/{STORIES_FILE} has no user story {number}.")
+
+    path = story_path(folder, number)
+    check_story(path)
+
+    return path

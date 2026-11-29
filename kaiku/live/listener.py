@@ -6,6 +6,10 @@ of every stream that has one, rebuilds the timeline, and looks for "Kaiku
 issue". A request is ready once its speaker has been quiet for a while, or
 a set time after the trigger, and is then written to live/triggers.json and
 handed on.
+
+A user story is handed on apart from the requests, once its stop has been
+heard and everybody has been transcribed as far as the stop. One still open
+when the call ends is left to the final pass.
 """
 
 import json
@@ -16,11 +20,12 @@ from pathlib import Path
 from typing import Any
 
 from kaiku.detect.requests import as_lines, window
-from kaiku.detect.trigger import Kind, Trigger, find_triggers
+from kaiku.detect.trigger import STORY_KINDS, Kind, Trigger, find_triggers, story_spans
 from kaiku.frames import FramesError, extract_frame, frame_path, frame_size
 from kaiku.live.chunks import ChunkError, LiveStream, live_model
 from kaiku.meeting import Meeting, MeetingError, load_meeting
 from kaiku.settings import Settings
+from kaiku.stories import number_stories, tell_stories, write_live_story
 from kaiku.transcribe.timeline import TimedWord, build_timeline, offset_seconds
 from kaiku.transcribe.whisper import WhisperModel
 
@@ -121,10 +126,12 @@ class Listener:
     settings: Settings
     on_ready: Callable[[dict[str, Any]], None] = lambda entry: None
     kinds: tuple[Kind, ...] = ("issue",)
+    on_story: Callable[[dict[str, Any]], None] = lambda entry: None
     make_model: Callable[[Settings], WhisperModel] = live_model
     say: Callable[[str], None] = print
     streams: dict[str, LiveStream] = field(default_factory=dict)
     book: TriggerBook = field(default_factory=TriggerBook)
+    told: set[int] = field(default_factory=set)
     _model: WhisperModel | None = None
 
     @property
@@ -143,6 +150,42 @@ class Listener:
         entries = [t.entry for t in self.book.triggers if t.entry is not None]
         self.triggers_path.parent.mkdir(parents=True, exist_ok=True)
         self.triggers_path.write_text(json.dumps(entries, indent=1), encoding="utf-8")
+
+    def _hand_on_stories(
+        self,
+        marks: Sequence[Trigger],
+        timeline: list[TimedWord],
+        heard: dict[str, float],
+        *,
+        drained: bool,
+    ) -> None:
+        """Hand on each story that has stopped, once, when all of it has been transcribed."""
+        spans, _ = story_spans(marks, timeline, self.settings.builders)
+
+        # Somebody who has left the call is never transcribed as far as the
+        # stop, so the others being well past it is enough.
+        least, most = min(heard.values()), max(heard.values())
+        ready = [
+            span
+            for span in spans
+            if span.ended == "stopped"
+            and (
+                drained
+                or least >= span.ends_at
+                or most >= span.ends_at + self.settings.live_wait_seconds
+            )
+        ]
+
+        stories, _ = tell_stories(ready, timeline)
+        for story in number_stories(self.folder, stories):
+            number = story.span.number
+            if number in self.told:
+                continue
+
+            self.told.add(number)
+            entry = write_live_story(self.folder, story)
+            self.say(f"Live: user story {number} from {story.span.started_by} is ready.")
+            self.on_story({**entry, "kind": "story"})
 
     def listen_once(self, *, final: bool = False) -> int:
         """One pass. Returns how many chunks were transcribed.
@@ -170,6 +213,7 @@ class Listener:
         transcripts = [self.streams[p.name].transcript() for p in meeting.participants]
         timeline = build_timeline(meeting, transcripts)
         self.book.update(find_triggers(timeline, self.kinds))
+        marks = find_triggers(timeline, STORY_KINDS)
 
         heard = {
             p.name: self.streams[p.name].next_start + offset_seconds(meeting, p.started_at)
@@ -177,13 +221,19 @@ class Listener:
         }
 
         drained = final and done == 0
+        if heard:
+            self._hand_on_stories(marks, timeline, heard, drained=drained)
+
         waiting = [t for t in self.book.triggers if not t.ready]
         for trigger in waiting:
             ready = is_ready(trigger, timeline, heard[trigger.speaker], self.settings)
             if not (ready or drained):
                 continue
 
-            later = [t.at for t in self.book.triggers if t.at > trigger.at]
+            # A request also ends where a story starts or stops, so the words
+            # of a private story never go into one raised before it.
+            times = [t.at for t in self.book.triggers] + [mark.at for mark in marks]
+            later = [at for at in times if at > trigger.at]
             trigger.entry = entry_for(meeting, trigger, timeline, min(later, default=None))
             trigger.ready = True
             self._write()

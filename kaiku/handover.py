@@ -73,6 +73,13 @@ def prompt_for_stories(folder: Path) -> str:
     return f"Follow procedure-story.md for the meeting folder {folder.resolve()}."
 
 
+def prompt_for_live_story(folder: Path, number: int) -> str:
+    return (
+        'Follow the "One story, during the meeting" section of procedure-story.md '
+        f"for user story {number} in the meeting folder {folder.resolve()}."
+    )
+
+
 def prompt_for_live_business(folder: Path, number: int) -> str:
     return (
         'Follow the "One action, during the meeting" section of procedure-business.md '

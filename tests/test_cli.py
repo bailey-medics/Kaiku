@@ -19,7 +19,7 @@ from kaiku.sheet import COLUMNS, Sheet
 from kaiku.stories import HEADINGS
 from kaiku.transcribe.whisper import Transcript, Word, save_transcript
 from tests.test_sheet import FakeWorksheet
-from tests.test_stories import recorded
+from tests.test_stories import GOOD, recorded, story_folder
 
 
 @pytest.fixture(autouse=True)
@@ -516,12 +516,41 @@ def test_check_stories_says_they_are_good(
     assert capsys.readouterr().out == "The user story is good.\n"
 
 
-@pytest.mark.parametrize("other", [["--business"], ["--live", "1"]])
-def test_check_stories_cannot_be_mixed_with_the_other_checks(
-    tmp_path: Path, other: list[str]
-) -> None:
+def test_check_stories_cannot_be_mixed_with_the_business_check(tmp_path: Path) -> None:
     with pytest.raises(SystemExit):
-        main(["check", str(tmp_path), "--stories", *other])
+        main(["check", str(tmp_path), "--stories", "--business"])
+
+
+def test_check_can_check_one_story_written_during_the_call(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "live").mkdir()
+    live = {"stories": [{"number": 2}], "ignored": []}
+    (tmp_path / "live" / "stories.json").write_text(json.dumps(live), encoding="utf-8")
+    story_folder(tmp_path, {2: GOOD})
+
+    assert main(["check", str(tmp_path), "--stories", "--live", "2"]) == 0
+    assert capsys.readouterr().out == "User story 2 is good.\n"
+
+    assert main(["check", str(tmp_path), "--stories", "--live", "3"]) == 1
+    assert "has no user story 3" in capsys.readouterr().err
+
+
+def test_a_second_run_keeps_a_story_it_does_not_find_again(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    story_meeting(tmp_path, monkeypatch, "Kaiku start user story build hi Kaiku stop user story")
+    monkeypatch.setenv("KAIKU_BUILDERS", "Ana")
+    write_stories_as_claude(monkeypatch)
+    main(["process", str(tmp_path)])
+    story_meeting(tmp_path, monkeypatch, "nothing was heard this time")
+    capsys.readouterr()
+
+    assert main(["process", str(tmp_path)]) == 0
+
+    assert "Kept 1 found earlier, but not this time." in capsys.readouterr().out
+    written = json.loads((tmp_path / "stories.json").read_text(encoding="utf-8"))
+    assert [(s["number"], s["lines"][0]["text"]) for s in written["stories"]] == [(1, "hi")]
 
 
 def test_frame_says_where_the_picture_is_and_its_size(

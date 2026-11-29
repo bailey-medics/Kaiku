@@ -362,21 +362,28 @@ or mark-house-style.
 
 ## Phase 5: Stories during a live call
 
-- [ ] Have the live listener in `kaiku/live/listener.py` hear the story
+- [x] Have the live listener in `kaiku/live/listener.py` hear the story
       kinds, with the same rule on who may start one, and when a story's
       stop has been transcribed, write that story's span to
       `live/stories.json` and submit it to the queue in
       `kaiku/live/issues.py`, which hands it over with a prompt naming
       its number, as it does for one request. A story still open when the
       call ends is left to the final pass.
-- [ ] In the final pass after a live meeting, rewrite every story from
+- [x] In the final pass after a live meeting, rewrite every story from
       the whole transcript, as "Final pass after a live meeting" in
       `procedure.md` does for requests. A story's number stays the same
       when it was found during the call, or in an earlier run. Match them
       by when they start, as `match_live()` does for triggers, never by
       their order, and never give an old number to a different story.
       Phase 12 relies on this, so no story is built twice.
-- [ ] Test the listener with a made-up growing timeline: a story stopped
+      `story-numbers.json` remembers every number given. A story not found
+      again is kept as it was, as a live request is, unless it overlaps
+      one that was found: then it is part of that one, and its write-up
+      moves to `live/`.
+- [x] End a live request where a story starts or stops, so the words of a
+      private story never go into a request raised just before it. Found
+      while building.
+- [x] Test the listener with a made-up growing timeline: a story stopped
       during the call, and one still open at the end. Test that the
       numbers hold when a later run finds an earlier story.
 

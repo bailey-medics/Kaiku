@@ -8,13 +8,14 @@ from typing import Any
 import pytest
 
 from kaiku.detect.check import TEXT_FIELDS, CheckError, check_live_request
-from kaiku.handover import HandoverError, prompt_for_request
+from kaiku.handover import HandoverError, prompt_for_live_story, prompt_for_request
 from kaiku.live.issues import LiveIssues
 from kaiku.meeting import Meeting
 from kaiku.publish import PublishError, Runner
 from kaiku.settings import DEFAULTS, Settings, load_settings
 from kaiku.sheet import COLUMNS, Sheet
 from tests.test_sheet import FakeWorksheet
+from tests.test_stories import GOOD
 
 
 @pytest.fixture(autouse=True)
@@ -267,3 +268,49 @@ def test_a_live_issue_is_not_opened_when_gh_swaps_the_token(
         issues.handle({"number": 1, "frame": None})
 
     assert opened == []
+
+
+class WritesAStory:
+    """Stands in for Claude, writing the text given as story 1."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.prompts: list[str | None] = []
+
+    def hand_over(self, folder: Path, turva: Path, prompt: str | None = None) -> None:
+        self.prompts.append(prompt)
+        (folder / "stories").mkdir(exist_ok=True)
+        (folder / "stories" / "1.md").write_text(self.text, encoding="utf-8")
+
+
+def handle_a_story(folder: Path, claude: WritesAStory) -> list[str]:
+    """Put story 1 through the live queue, with publishing forbidden, and return what it said."""
+    meeting_folder(folder, [])
+    live = {"stories": [{"number": 1}], "ignored": []}
+    (folder / "live" / "stories.json").write_text(json.dumps(live), encoding="utf-8")
+
+    def publish(*args: object, **kwargs: object) -> str:
+        raise AssertionError("a story must never be published")
+
+    said: list[str] = []
+    issues = LiveIssues(
+        folder, settings(folder), dry_run=False, handover=claude, publish=publish, say=said.append
+    )
+    thread = issues.start()
+    issues.submit({"number": 1, "kind": "story"})
+    issues.finish(thread)
+
+    return said
+
+
+def test_a_live_story_is_written_and_never_published(tmp_path: Path) -> None:
+    claude = WritesAStory(GOOD)
+
+    assert handle_a_story(tmp_path, claude) == ["Live: Wrote user story 1: stories/1.md"]
+    assert claude.prompts == [prompt_for_live_story(tmp_path, 1)]
+
+
+def test_a_live_story_that_is_not_good_is_left_for_the_final_pass(tmp_path: Path) -> None:
+    (said,) = handle_a_story(tmp_path, WritesAStory("not a story"))
+
+    assert said.startswith("Live: user story 1 was not written, so the final pass will:")

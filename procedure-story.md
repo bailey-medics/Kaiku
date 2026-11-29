@@ -118,3 +118,29 @@ or "you can see here", take the screen at that moment:
 
 Run `uv run kaiku check <meeting folder> --stories`. If it names a
 problem, fix that file and run it again. Then stop.
+
+## One story, during the meeting
+
+In live mode, `kaiku join` hands over one story at a time while the call
+is still going, with a prompt naming the meeting folder and the story's
+number, `<n>`. Then:
+
+- **The story is in `live/stories.json`**, not `stories.json`: the entry
+  whose `number` is `<n>`, in the same shape.
+- **Write `stories/<n>.md` for that one story**, as "For each story" and
+  "What was on screen" say. Leave any other story alone.
+- **Run `uv run kaiku check <meeting folder> --stories --live <n>`.** If it
+  names a problem, fix the story and run it again. Then stop.
+
+## After a live meeting, or an earlier run
+
+The final pass hands over every story, as at the top of this file. Some
+may already be written in `stories/`, from a rougher transcript or an
+earlier run.
+
+- **A story keeps its number**, so `stories/<n>.md` is the same story.
+- **Write every story again from `stories.json`**, and nothing else. Do not
+  build on what is there: it may hold misheard words, or words that turn
+  out to be outside the story.
+- **Take its pictures again too**, with `kaiku frame`, and show none of the
+  old ones. The story's start or stop may have moved since.

@@ -17,10 +17,12 @@ from kaiku.stories import (
     HEADINGS,
     STORIES_FILE,
     check_stories,
+    number_stories,
     story_lines,
     story_path,
     take_frame,
     tell_stories,
+    write_live_story,
     write_stories,
 )
 from kaiku.transcribe.timeline import TimedWord
@@ -40,7 +42,7 @@ def write(folder: Path, timeline: list[TimedWord], starters: tuple[str, ...] = (
     timeline = sorted(timeline, key=lambda word: word.at)
     spans, notes = story_spans(find_triggers(timeline, KINDS["dev"]), timeline, starters)
     stories, empty = tell_stories(spans, timeline)
-    path = write_stories(folder, stories, [*notes, *empty])
+    path = write_stories(folder, number_stories(folder, stories), [*notes, *empty])
 
     return json.loads(path.read_text(encoding="utf-8")) if path is not None else None
 
@@ -133,7 +135,7 @@ def test_a_story_in_which_nothing_was_said_is_noted_and_not_told() -> None:
 
 
 def test_with_no_stories_there_is_no_file_not_even_an_old_one(tmp_path: Path) -> None:
-    (tmp_path / STORIES_FILE).write_text("old", encoding="utf-8")
+    (tmp_path / STORIES_FILE).write_text('{"stories": [], "ignored": []}', encoding="utf-8")
 
     assert write(tmp_path, words("Ana", "hello there")) is None
     assert not (tmp_path / STORIES_FILE).exists()
@@ -454,3 +456,88 @@ def test_the_procedures_example_of_a_frame_passes(tmp_path: Path) -> None:
     example = procedure.read_text(encoding="utf-8").split("```markdown\n")[2].split("```")[0]
 
     check_stories(with_frame(tmp_path, example.strip(), "1-1.png"))
+
+
+def told(at: float, text: str, speaker: str = "Ana") -> list[TimedWord]:
+    """A whole story, started at the time given."""
+    said = f"Kaiku start user story build {text} Kaiku stop user story"
+
+    return words(speaker, said, at)
+
+
+def numbers(written: Any) -> list[tuple[int, str]]:
+    return [(story["number"], story["lines"][0]["text"]) for story in written["stories"]]
+
+
+def test_a_later_run_that_finds_an_earlier_story_keeps_the_numbers(tmp_path: Path) -> None:
+    assert numbers(write(tmp_path, told(100.0, "second"))) == [(1, "second")]
+
+    written = write(tmp_path, told(10.0, "first") + told(103.0, "second"))
+
+    assert numbers(written) == [(2, "first"), (1, "second")]
+
+
+def test_a_story_too_far_away_or_by_somebody_else_is_a_new_one(tmp_path: Path) -> None:
+    write(tmp_path, told(100.0, "one"))
+
+    later = write(tmp_path, told(200.0, "two"))
+    other = write(tmp_path, told(400.0, "three", "Bo"), starters=("Ana", "Bo"))
+
+    assert numbers(later) == [(1, "one"), (2, "two")]
+    assert numbers(other) == [(1, "one"), (2, "two"), (3, "three")]
+
+
+def test_the_nearest_known_story_is_the_one_matched(tmp_path: Path) -> None:
+    near = [
+        {"number": 1, "started_by": "Ana", "at": 96.0},
+        {"number": 2, "started_by": "Ana", "at": 101.0},
+    ]
+    (tmp_path / "story-numbers.json").write_text(json.dumps(near), encoding="utf-8")
+
+    assert numbers(write(tmp_path, told(100.0, "hi"))) == [(2, "hi")]
+
+
+def test_a_story_not_found_again_is_kept_as_it_was(tmp_path: Path) -> None:
+    write(tmp_path, told(100.0, "kept"))
+    (tmp_path / "stories").mkdir()
+    story_path(tmp_path, 1).write_text(GOOD, encoding="utf-8")
+
+    assert numbers(write(tmp_path, words("Ana", "hello"))) == [(1, "kept")]
+    assert story_path(tmp_path, 1).is_file()
+
+
+def test_a_story_now_part_of_another_is_retired_and_its_number_not_reused(tmp_path: Path) -> None:
+    write(tmp_path, told(10.0, "one") + told(100.0, "two"))
+    (tmp_path / "stories").mkdir()
+    story_path(tmp_path, 2).write_text("the second", encoding="utf-8")
+
+    # This time the first story's stop and the second one's start are missed.
+    whole = words("Ana", "Kaiku start user story build one two", 10.0)
+    whole += words("Ana", "Kaiku stop user story", 110.0)
+    merged = write(tmp_path, whole)
+    later = write(tmp_path, whole + told(300.0, "three"))
+
+    assert numbers(merged) == [(1, "one two")]
+    assert numbers(later) == [(1, "one two"), (3, "three")]
+    assert not story_path(tmp_path, 2).exists()
+    assert (tmp_path / "live" / "story-2.md").read_text(encoding="utf-8") == "the second"
+
+
+def test_the_final_pass_keeps_the_numbers_and_stories_from_the_call(tmp_path: Path) -> None:
+    timeline = told(100.0, "heard live") + told(200.0, "only live")
+    spans, _ = story_spans(find_triggers(timeline, KINDS["dev"]), timeline, ("Ana",))
+    live, _ = tell_stories(spans, timeline)
+    for story in number_stories(tmp_path, live):
+        write_live_story(tmp_path, story)
+
+    written = write(tmp_path, told(10.0, "missed live") + told(102.0, "heard better"))
+
+    assert numbers(written) == [(3, "missed live"), (1, "heard better"), (2, "only live")]
+
+
+def test_frames_can_be_taken_during_the_call(tmp_path: Path) -> None:
+    folder = recorded(tmp_path / "recordings")
+    (folder / "live").mkdir()
+    (folder / STORIES_FILE).rename(folder / "live" / STORIES_FILE)
+
+    assert take_frame(folder, tmp_path / "recordings", 1, 2.0) is not None

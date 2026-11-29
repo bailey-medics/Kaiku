@@ -52,7 +52,10 @@ from kaiku.settings import Mode, Purpose, Settings, SettingsError, load_settings
 from kaiku.sheet import Sheet, SheetError, drive_uploader, load_people, open_sheet, set_up
 from kaiku.stories import (
     STORIES_FILE,
+    check_live_story,
     check_stories,
+    number_stories,
+    read_stories,
     take_frame,
     tell_stories,
     write_stories,
@@ -137,6 +140,7 @@ def _find_stories(
     """Write what each user story heard, and say what was found and what was ignored."""
     spans, notes = story_spans(found, timeline, settings.builders)
     stories, empty = tell_stories(spans, timeline)
+    stories = number_stories(folder, stories)
     notes = sorted([*notes, *empty], key=lambda note: note.at)
 
     print(f"Found {len(stories)} user stor{'y' if len(stories) == 1 else 'ies'}.")
@@ -144,8 +148,13 @@ def _find_stories(
         print(f"  Ignored {note.kind} at {note.at:.1f}s from {note.speaker}: {note.reason}.")
 
     path = write_stories(folder, stories, notes)
-    if path is not None:
-        print(f"Wrote {path.name}.")
+    if path is None:
+        return
+
+    kept = len(read_stories(folder)) - len(stories)
+    if kept:
+        print(f"Kept {kept} found earlier, but not this time.")
+    print(f"Wrote {path.name}.")
 
 
 def _cut_crops(
@@ -290,6 +299,11 @@ def _gh_check() -> int:
 def _check(
     folder: Path, live: int | None = None, *, business: bool = False, stories: bool = False
 ) -> int:
+    if stories and live is not None:
+        check_live_story(folder, live)
+        print(f"User story {live} is good.")
+        return 0
+
     if stories:
         count = len(check_stories(folder))
         print("The user story is good." if count == 1 else f"All {count} user stories are good.")
@@ -383,9 +397,11 @@ def _join(
             write_open_actions(folder, open_actions)
             print(f"Live mode also writes actions to the sheet, with {len(open_actions)} open.")
         issues_thread = issues.start()
-        # A story is not a request, and the live queue would take it for one.
+        # A story is not a request: the listener finds it apart from them.
         kinds = tuple(kind for kind in KINDS[purpose] if kind not in STORY_KINDS)
-        listener = Listener(folder, settings, on_ready=issues.submit, kinds=kinds)
+        listener = Listener(
+            folder, settings, on_ready=issues.submit, kinds=kinds, on_story=issues.submit
+        )
         listening = start_listener(listener)
 
     try:
@@ -437,7 +453,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--live",
         type=int,
         metavar="N",
-        help="Check only request N, written during the meeting, against live/triggers.json",
+        help="Check only request N, or story N, written during the meeting, against live/",
     )
     what = check.add_mutually_exclusive_group()
     what.add_argument(
@@ -507,8 +523,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "speed":
             return _speed(args.folder)
         if args.command == "check":
-            if args.stories and args.live is not None:
-                check.error("--stories cannot be used with --live")
             return _check(args.folder, args.live, business=args.business, stories=args.stories)
         if args.command == "frame":
             return _frame(args.folder, args.story, args.seconds)

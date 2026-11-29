@@ -4,10 +4,11 @@ import json
 import subprocess
 from collections.abc import Iterable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from kaiku.detect.trigger import Trigger
+from kaiku.detect.trigger import STORY_KINDS, Trigger, find_triggers
 from kaiku.live.listener import Listener, LiveTrigger, TriggerBook, is_ready
 from kaiku.settings import DEFAULTS, Settings, load_settings
 from kaiku.transcribe.timeline import TimedWord
@@ -252,3 +253,145 @@ def test_a_business_listener_hears_actions_too(tmp_path: Path) -> None:
         pass
 
     assert [entry["kind"] for entry in ready] == ["action"]
+
+
+def said(speaker: str, text: str, start: float) -> list[TimedWord]:
+    return [word(speaker, w, start + i) for i, w in enumerate(text.split())]
+
+
+def story_listener(folder: Path, builders: str = "Ana") -> tuple[Listener, list[dict[str, Any]]]:
+    env = folder / ".env"
+    env.write_text(f"KAIKU_BUILDERS={builders}\n", encoding="utf-8")
+    handed: list[dict[str, Any]] = []
+    listener = Listener(folder, load_settings(env), on_story=handed.append, say=lambda _: None)
+
+    return listener, handed
+
+
+def hear(
+    listener: Listener,
+    timeline: list[TimedWord],
+    heard: dict[str, float],
+    *,
+    drained: bool = False,
+) -> None:
+    """One pass over a timeline, with each speaker transcribed as far as the time given."""
+    marks = find_triggers(timeline, STORY_KINDS)
+    listener._hand_on_stories(marks, timeline, heard, drained=drained)
+
+
+START = said("Ana", "Kaiku start user story build", 10.0)
+STOP = said("Ana", "Kaiku stop user story build", 40.0)
+
+
+def test_a_story_is_handed_on_once_after_its_stop(tmp_path: Path) -> None:
+    listener, handed = story_listener(tmp_path)
+    talk = said("Cy", "I use paper", 20.0)
+
+    hear(listener, [*START, *talk], {"Ana": 30.0, "Cy": 30.0})
+    assert handed == []
+    hear(listener, [*START, *talk, *STOP], {"Ana": 60.0, "Cy": 60.0})
+    hear(listener, [*START, *talk, *STOP], {"Ana": 90.0, "Cy": 90.0})
+
+    (entry,) = handed
+    assert (entry["number"], entry["kind"], entry["ends_at"]) == (1, "story", 40.0)
+    assert [line["text"] for line in entry["lines"]] == ["I use paper"]
+    saved = json.loads((tmp_path / "live" / "stories.json").read_text(encoding="utf-8"))
+    assert [story["number"] for story in saved["stories"]] == [1]
+
+
+def test_a_story_waits_until_everybody_is_transcribed_to_its_stop(tmp_path: Path) -> None:
+    listener, handed = story_listener(tmp_path)
+    timeline = [*START, *said("Cy", "early", 20.0), *STOP]
+
+    hear(listener, timeline, {"Ana": 60.0, "Cy": 30.0})
+    assert handed == []
+
+    late = sorted([*timeline, *said("Cy", "late", 35.0)], key=lambda w: w.at)
+    hear(listener, late, {"Ana": 60.0, "Cy": 60.0})
+    assert [line["text"] for line in handed[0]["lines"]] == ["early late"]
+
+
+def test_somebody_who_has_left_does_not_hold_up_a_story_for_good(tmp_path: Path) -> None:
+    listener, handed = story_listener(tmp_path)
+    timeline = [*START, *said("Cy", "bye", 20.0), *STOP]
+
+    hear(listener, timeline, {"Ana": 129.0, "Cy": 25.0})
+    assert handed == []
+    hear(listener, timeline, {"Ana": 130.0, "Cy": 25.0})
+    assert len(handed) == 1
+
+
+def test_a_story_still_open_when_the_call_ends_is_left_to_the_final_pass(tmp_path: Path) -> None:
+    listener, handed = story_listener(tmp_path)
+
+    hear(listener, [*START, *said("Cy", "hello", 20.0)], {"Ana": 60.0}, drained=True)
+
+    assert handed == []
+    assert not (tmp_path / "live").exists()
+
+
+def test_a_live_story_needs_somebody_allowed_to_start_it(tmp_path: Path) -> None:
+    listener, handed = story_listener(tmp_path, builders="Bo")
+
+    hear(listener, [*START, *said("Cy", "hi", 20.0), *STOP], {"Ana": 60.0}, drained=True)
+
+    assert handed == []
+
+
+def test_a_story_whose_start_moves_a_little_is_not_handed_on_twice(tmp_path: Path) -> None:
+    listener, handed = story_listener(tmp_path)
+    talk = said("Cy", "hi", 20.0)
+    moved = said("Ana", "Kaiku start user story build", 12.0)
+
+    hear(listener, [*START, *talk, *STOP], {"Ana": 60.0})
+    hear(listener, [*moved, *talk, *STOP], {"Ana": 60.0})
+
+    assert len(handed) == 1
+
+
+def test_a_live_request_ends_where_a_private_story_starts(tmp_path: Path) -> None:
+    folder = meeting_folder(tmp_path, 12.0)
+
+    class HearsAnIssueThenAStory(FirstCutHearsARequest):
+        def transcribe(
+            self,
+            audio: str,
+            *,
+            beam_size: int,
+            initial_prompt: str,
+            word_timestamps: bool,
+            vad_filter: bool,
+        ) -> tuple[Iterable[WhisperSegment], object]:
+            self.cuts += 1
+            if self.cuts > 1:
+                return iter([]), None
+            texts = [
+                "Kaiku",
+                "issue",
+                "blue",
+                "Kaiku",
+                "start",
+                "user",
+                "story",
+                "build",
+                "private",
+            ]
+            heard: list[WhisperWord] = [
+                HeardWord(f" {t}", 0.2 + i * 0.3, 0.4 + i * 0.3) for i, t in enumerate(texts)
+            ]
+            return iter([HeardSegment(heard)]), None
+
+    ready: list[dict[str, Any]] = []
+    listener = Listener(
+        folder,
+        settings(tmp_path, KAIKU_LIVE_CHUNK_SECONDS=8, KAIKU_LIVE_OVERLAP_SECONDS=1),
+        on_ready=ready.append,
+        make_model=lambda _: HearsAnIssueThenAStory(),
+        say=lambda _: None,
+    )
+
+    while listener.listen_once(final=True):
+        pass
+
+    assert [line["text"] for line in ready[0]["lines"]] == ["Kaiku issue blue"]

@@ -1,7 +1,8 @@
 """Live issues: hand each ready request to Claude, then open its issue, one at a time.
 
 In a business meeting the same queue takes "Kaiku action" and "Kaiku done":
-Claude writes the action or the tick, and the sheet is written at once.
+Claude writes the action or the tick, and the sheet is written at once. A
+user story joins it too: Claude writes it up, and nothing is published.
 
 This runs on its own thread, fed by the listener, so the listener carries
 on transcribing while Claude works. The handover waits for the kaiku
@@ -24,12 +25,14 @@ from kaiku.handover import (
     Handover,
     HandoverError,
     prompt_for_live_business,
+    prompt_for_live_story,
     prompt_for_request,
 )
 from kaiku.meeting import MeetingError, load_meeting
 from kaiku.publish import PublishError, checked_gh_runner, gh_runner, publish_one
 from kaiku.settings import Settings
 from kaiku.sheet import Sheet, SheetError, Uploader, load_people
+from kaiku.stories import check_live_story
 
 
 class HandsOver(Protocol):
@@ -83,8 +86,20 @@ class LiveIssues:
 
         return " ".join(changes) if changes else None
 
+    def handle_story(self, entry: dict[str, Any]) -> str:
+        """Have Claude write the user story, and check it. It is never published."""
+        number = int(entry["number"])
+        prompt = prompt_for_live_story(self.folder, number)
+        self.handover.hand_over(self.folder, self.settings.turva_path, prompt)
+        path = check_live_story(self.folder, number)
+
+        return str(path.relative_to(self.folder))
+
     def handle(self, entry: dict[str, Any]) -> str | None:
-        """Have Claude write the request, check it, and open its issue."""
+        """Have Claude write what the entry asks for, check it, and publish all but a story."""
+        if entry.get("kind") == "story":
+            return self.handle_story(entry)
+
         if entry.get("kind", "issue") != "issue":
             return self.handle_business(entry)
 
@@ -124,13 +139,20 @@ class LiveIssues:
                 PublishError,
                 SheetError,
             ) as error:
-                self.say(f"Live: request {number} was not opened, so the final pass will: {error}")
+                what = (
+                    f"user story {number} was not written"
+                    if entry.get("kind") == "story"
+                    else f"request {number} was not opened"
+                )
+                self.say(f"Live: {what}, so the final pass will: {error}")
                 continue
 
             if done is None:
                 continue
 
-            if entry.get("kind", "issue") != "issue":
+            if entry.get("kind") == "story":
+                self.say(f"Live: Wrote user story {number}: {done}")
+            elif entry.get("kind", "issue") != "issue":
                 where = "Would write to the sheet" if self.dry_run else "Wrote to the sheet"
                 self.say(f"Live: {where} for trigger {number}: {done}")
             else:
