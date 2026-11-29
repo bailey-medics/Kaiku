@@ -9,11 +9,12 @@ Kaiku never guesses at a request from general conversation.
 
 A user story has a start and a stop, each a phrase of several words after
 the name, such as "Kaiku, start user story build". `story_spans()` pairs
-them into the stretches of the meeting that are stories.
+them into the stretches of the meeting that are stories. A start may go
+straight on to say which repository to build in, as in "in Turva".
 """
 
 import re
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -60,6 +61,17 @@ ARTICLES = ("a", "the", "this")
 # The most words a phrase takes, as in "start the build the user story".
 LONGEST_PHRASE = 6
 
+# Where a story is built when its start does not say.
+DEFAULT_REPOSITORY = "turva"
+
+# The words that mean each approved repository, as kaiku.repositories reads them.
+SpokenNames = Mapping[tuple[str, ...], str]
+DEFAULT_SPOKEN: SpokenNames = {(DEFAULT_REPOSITORY,): DEFAULT_REPOSITORY}
+
+# "in" and the name must follow the start phrase within this, with no longer
+# gap between any two of their words. After that, "in" begins a new sentence.
+IN_GAP_SECONDS = 2.0
+
 Ending = Literal["stopped", "session ended"]
 Ignored = Literal[
     "a story was already open",
@@ -75,8 +87,11 @@ class Trigger:
     at: float
     heard: str
     kind: Kind = "issue"
-    # When a story's phrase ends, so the phrase is left out of the story.
+    # When a story's phrase ends, so the phrase is left out of the story. A
+    # repository it names is part of the phrase.
     phrase_end: float | None = None
+    # Where a story is to be built. None means the name was not recognised.
+    repository: str | None = DEFAULT_REPOSITORY
 
 
 @dataclass(frozen=True)
@@ -89,6 +104,8 @@ class StorySpan:
     starts_at: float
     ends_at: float
     ended: Ending
+    # None means the repository named was not recognised, so it is not built.
+    repository: str | None = DEFAULT_REPOSITORY
 
 
 @dataclass(frozen=True)
@@ -187,8 +204,37 @@ def story_phrase(words: Sequence[TimedWord], kinds: Sequence[Kind]) -> tuple[Kin
     return None
 
 
+def named_repository(
+    words: Sequence[TimedWord], count: int, spoken: SpokenNames
+) -> tuple[str | None, int]:
+    """The repository a start names, and how many words the whole phrase takes.
+
+    count is how many the start takes without it. With no "in" straight
+    after, it is the default. "in" followed by anything but a whole name is
+    not recognised, and those words stay in the story.
+    """
+    follows: list[str] = []
+    for before, word in zip(words[count - 1 :], words[count:], strict=False):
+        if word.at - before.end > IN_GAP_SECONDS:
+            break
+        follows.append(normalise(word.text))
+
+    if not follows or follows[0] != "in":
+        return DEFAULT_REPOSITORY, count
+
+    for length in range(len(follows) - 1, 0, -1):
+        name = spoken.get(tuple(follows[1 : 1 + length]))
+        if name is not None:
+            return name, count + 1 + length
+
+    return None, count
+
+
 def _trigger_after_name(
-    name: Sequence[TimedWord], rest: Sequence[TimedWord], kinds: Sequence[Kind]
+    name: Sequence[TimedWord],
+    rest: Sequence[TimedWord],
+    kinds: Sequence[Kind],
+    spoken: SpokenNames,
 ) -> Trigger | None:
     """The trigger made by the name's words and what the same speaker said next."""
     if not rest:
@@ -204,13 +250,26 @@ def _trigger_after_name(
     phrase = story_phrase(rest, kinds)
     if phrase is not None:
         kind, count = phrase
-        return Trigger(speaker, at, heard, kind, phrase_end=rest[count - 1].end)
+        repository: str | None = DEFAULT_REPOSITORY
+        if kind == "story-start":
+            repository, count = named_repository(rest, count, spoken)
+
+        return Trigger(speaker, at, heard, kind, rest[count - 1].end, repository)
 
     return None
 
 
-def find_triggers(timeline: list[TimedWord], kinds: Sequence[Kind] = ("issue",)) -> list[Trigger]:
-    """Each "Kaiku <kind>", with who said it, when in meeting time, and its kind."""
+def find_triggers(
+    timeline: list[TimedWord],
+    kinds: Sequence[Kind] = ("issue",),
+    spoken: SpokenNames = DEFAULT_SPOKEN,
+) -> list[Trigger]:
+    """Each "Kaiku <kind>", with who said it, when in meeting time, and its kind.
+
+    spoken holds the repositories a story's start may name.
+    """
+    # The longest phrase, then "in" and the longest name.
+    reach = LONGEST_PHRASE + 1 + max((len(name) for name in spoken), default=0)
     by_speaker: dict[str, list[TimedWord]] = {}
     for word in timeline:
         by_speaker.setdefault(word.speaker, []).append(word)
@@ -222,9 +281,8 @@ def find_triggers(timeline: list[TimedWord], kinds: Sequence[Kind] = ("issue",))
             one = normalise(word.text)
 
             if sounds_like_name(one):
-                trigger = _trigger_after_name(
-                    words[i : i + 1], words[i + 1 : i + 1 + LONGEST_PHRASE], kinds
-                )
+                rest = words[i + 1 : i + 1 + reach]
+                trigger = _trigger_after_name(words[i : i + 1], rest, kinds, spoken)
                 if trigger is not None:
                     triggers.append(trigger)
                     continue
@@ -234,9 +292,8 @@ def find_triggers(timeline: list[TimedWord], kinds: Sequence[Kind] = ("issue",))
                 # A second word that already sounds like the name is caught on its own
                 # turn, so joining it to the word before would count it twice.
                 if not sounds_like_name(second) and sounds_like_name(one + second):
-                    trigger = _trigger_after_name(
-                        words[i : i + 2], words[i + 2 : i + 2 + LONGEST_PHRASE], kinds
-                    )
+                    rest = words[i + 2 : i + 2 + reach]
+                    trigger = _trigger_after_name(words[i : i + 2], rest, kinds, spoken)
                     if trigger is not None:
                         triggers.append(trigger)
 
@@ -267,6 +324,7 @@ def story_spans(
                 starts_at=starts_at,
                 ends_at=max(starts_at, ends_at),
                 ended=ended,
+                repository=start.repository,
             )
         )
 

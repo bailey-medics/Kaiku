@@ -9,6 +9,13 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
+from kaiku.builds import (
+    BUILDS_FILE,
+    BuildError,
+    builds_root,
+    read_record,
+    record_builds,
+)
 from kaiku.business import (
     CHANGES,
     BusinessError,
@@ -47,7 +54,9 @@ from kaiku.live.final import live_triggers, match_live, published_parts, restore
 from kaiku.live.issues import LiveIssues
 from kaiku.live.listener import Listener, start_listener
 from kaiku.meeting import Meeting, MeetingError, load_meeting
+from kaiku.private import find_private
 from kaiku.publish import PublishError, Runner, checked_gh_runner, gh_runner, publish
+from kaiku.repositories import Repositories, load_repositories
 from kaiku.settings import Mode, Purpose, Settings, SettingsError, load_settings
 from kaiku.sheet import Sheet, SheetError, drive_uploader, load_people, open_sheet, set_up
 from kaiku.stories import (
@@ -66,6 +75,7 @@ from kaiku.transcribe.whisper import transcribe_meeting
 
 def _process(folder: Path, *, fresh: bool, dry_run: bool) -> int:
     settings = load_settings()
+    repositories = load_repositories(settings)
     meeting = load_meeting(folder)
 
     # Checked before the slow work, so a gh that would not use Kaiku's
@@ -88,7 +98,7 @@ def _process(folder: Path, *, fresh: bool, dry_run: bool) -> int:
         print(f"Transcribed {transcript.speaker}: {words} word{'' if words == 1 else 's'}.")
 
     timeline = build_timeline(meeting, transcripts)
-    found = find_triggers(timeline, KINDS[meeting.purpose])
+    found = find_triggers(timeline, KINDS[meeting.purpose], repositories.spoken)
     for kind in KINDS[meeting.purpose]:
         if kind in STORY_KINDS:
             continue
@@ -130,6 +140,7 @@ def _process(folder: Path, *, fresh: bool, dry_run: bool) -> int:
 
     if (meeting.folder / STORIES_FILE).is_file():
         _hand_over_stories(meeting, settings)
+        _record_builds(meeting.folder, settings, repositories)
 
     return 0
 
@@ -250,6 +261,39 @@ def _hand_over_stories(meeting: Meeting, settings: Settings) -> None:
 
     written = check_stories(meeting.folder)
     print(f"Claude wrote {len(written)} good user stor{'y' if len(written) == 1 else 'ies'}.")
+
+
+def _record_builds(folder: Path, settings: Settings, repositories: Repositories) -> None:
+    """Record whether each story may be built, and where. Starts nothing."""
+    builds = record_builds(folder, settings.builders, repositories.checkouts)
+
+    for build in builds:
+        if build.state == "refused":
+            print(f"  User story {build.story} will not be built: {build.reason}.")
+        else:
+            print(f"  User story {build.story} is to be built in {build.repository}.")
+    print(f"Wrote {BUILDS_FILE}.")
+
+
+def _check_build(id: str) -> int:
+    settings = load_settings()
+    record = read_record(id, builds_root())
+    findings, searched = find_private(record, load_people(settings.people))
+    files = f"{searched} changed file{'' if searched == 1 else 's'}"
+
+    if findings:
+        count = f"{len(findings)} possible private detail{'' if len(findings) == 1 else 's'}"
+        print(f"Found {count} in {files}:")
+        for finding in findings:
+            print(f"  {finding}")
+        return 1
+
+    print(
+        f"Found no name or recording path that Kaiku knows in {files}. "
+        "It cannot find what it does not know, so a person must still review them."
+    )
+
+    return 0
 
 
 def _speed(folder: Path) -> int:
@@ -377,6 +421,7 @@ def _join(
     settings = load_settings()
     link = settings.require_room_link()
 
+    repositories = load_repositories(settings)
     live = choose_mode(settings.mode, mode) == "live"
 
     now = datetime.now()
@@ -403,7 +448,12 @@ def _join(
         # A story is not a request: the listener finds it apart from them.
         kinds = tuple(kind for kind in KINDS[purpose] if kind not in STORY_KINDS)
         listener = Listener(
-            folder, settings, on_ready=issues.submit, kinds=kinds, on_story=issues.submit
+            folder,
+            settings,
+            on_ready=issues.submit,
+            kinds=kinds,
+            on_story=issues.submit,
+            spoken=repositories.spoken,
         )
         listening = start_listener(listener)
 
@@ -477,6 +527,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     frame.add_argument("story", type=int, help="The story's number")
     frame.add_argument("seconds", type=float, help="The meeting time, inside the story")
 
+    check_build = commands.add_parser(
+        "check-build",
+        help="Look for private details Kaiku knows in what a build has changed",
+    )
+    check_build.add_argument("id", help="The build's id")
+
     commands.add_parser(
         "sheet-check",
         help="Set up an empty business sheet, or check the one in KAIKU_SHEET_ID",
@@ -531,6 +587,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _check(args.folder, args.live, business=args.business, stories=args.stories)
         if args.command == "frame":
             return _frame(args.folder, args.story, args.seconds)
+        if args.command == "check-build":
+            return _check_build(args.id)
         if args.command == "sheet-check":
             return _sheet_check()
         if args.command == "gh-check":
@@ -546,6 +604,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 purpose=args.purpose,
             )
     except (
+        BuildError,
         BusinessError,
         CheckError,
         ChunkError,

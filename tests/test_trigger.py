@@ -291,3 +291,84 @@ def test_an_issue_inside_a_story_leaves_the_story_open() -> None:
         "issue",
         "story-stop",
     ]
+
+
+NAMES = {
+    ("turva",): "turva",
+    ("turver",): "turva",
+    ("other",): "other",
+    ("other", "app"): "other-app",
+}
+
+
+def start_of(said: str) -> tuple[str | None, float | None]:
+    """The repository of the one start in what Ana says, and when its phrase ends."""
+    (trigger,) = find_triggers(words("Ana", said), STORIES, NAMES)
+
+    return trigger.repository, trigger.phrase_end
+
+
+@pytest.mark.parametrize(
+    ("said", "repository", "end"),
+    [
+        ("Kaiku start user story build", "turva", 4.5),
+        ("Kaiku start user story build we use paper", "turva", 4.5),
+        ("Kaiku start user story build Turva is good", "turva", 4.5),
+        ("Kaiku start user story build in Turva", "turva", 6.5),
+        ("Kaiku, start user story build. In Turva. We use paper", "turva", 6.5),
+        ("Kaiku start building the user story in turver now", "turva", 6.5 + 1),
+        ("Kaiku start user story build in other things", "other", 6.5),
+        ("Kaiku start user story build in other app", "other-app", 7.5),
+        ("Kai koo start user story build in other app", "other-app", 8.5),
+        ("Kaiku start the build the user story in other app", "other-app", 9.5),
+        ("Kaiku start user story build in Turva's app", None, 4.5),
+        ("Kaiku start user story build in Turvas", None, 4.5),
+        ("Kaiku start user story build in the clinic", None, 4.5),
+        ("Kaiku start user story build in", None, 4.5),
+    ],
+)
+def test_a_start_may_name_its_repository(said: str, repository: str | None, end: float) -> None:
+    assert start_of(said) == (repository, end)
+
+
+def test_only_turva_is_known_unless_more_are_given() -> None:
+    (trigger,) = find_triggers(words("Ana", "Kaiku start user story build in other"), STORIES)
+
+    assert trigger.repository is None
+
+
+def test_a_stop_names_no_repository() -> None:
+    said = words("Ana", "Kaiku stop user story build in the end")
+
+    assert find_triggers(said, STORIES)[0].phrase_end == 4.5
+
+
+def test_a_repository_said_by_somebody_else_does_not_count() -> None:
+    timeline = words("Ana", "Kaiku start user story build") + words("Bo", "in other", 5.0)
+    timeline += words("Ana", "in other", 30.0)
+
+    (trigger,) = find_triggers(sorted(timeline, key=lambda w: w.at), STORIES, NAMES)
+
+    assert (trigger.repository, trigger.phrase_end) == ("turva", 4.5)
+
+
+def test_a_repository_must_be_said_straight_after_the_start() -> None:
+    start = words("Ana", "Kaiku start user story build")
+
+    (later,) = find_triggers(start + words("Ana", "in other", 6.6), STORIES, NAMES)
+    (in_time,) = find_triggers(start + words("Ana", "in other", 6.5), STORIES, NAMES)
+    broken = start + words("Ana", "in", 5.0) + words("Ana", "other", 9.0)
+    (split,) = find_triggers(broken, STORIES, NAMES)
+
+    assert (later.repository, in_time.repository, split.repository) == ("turva", "other", None)
+
+
+def test_a_repeated_start_never_changes_an_open_storys_repository() -> None:
+    timeline = words("Ana", "Kaiku start user story build in other app hello")
+    timeline += words("Ana", "Kaiku start user story build in Turva", 20.0)
+    timeline += words("Ana", "Kaiku stop user story", 40.0)
+
+    spans, notes = story_spans(find_triggers(timeline, STORIES, NAMES), timeline, ("Ana",))
+
+    assert [(span.repository, span.starts_at) for span in spans] == [("other-app", 7.5)]
+    assert [note.reason for note in notes] == ["a story was already open"]

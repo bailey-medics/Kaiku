@@ -48,6 +48,8 @@ class Settings:
     people: Path
     # The speakers who may start a user story. Nobody may until it is set.
     builders: tuple[str, ...] = ()
+    # The file listing where a story may be built. Without one, only Turva.
+    build_repos: Path | None = None
     # The gh Kaiku runs: a name on PATH, or the real gh's path when the one
     # on PATH is a wrapper that swaps the token.
     gh: str = "gh"
@@ -81,6 +83,7 @@ DEFAULTS: dict[str, str] = {
     "KAIKU_GOOGLE_KEY": "~/.config/kaiku/google-key.json",
     "KAIKU_PEOPLE": "~/.config/kaiku/people.json",
     "KAIKU_BUILDERS": "",
+    "KAIKU_BUILD_REPOS": "",
     "KAIKU_GITHUB_TOKEN": "",
     "KAIKU_GH": "gh",
 }
@@ -106,6 +109,12 @@ def _text(values: dict[str, str], name: str) -> str:
         raise SettingsError(f"{name} is empty.")
 
     return text
+
+
+def _optional_path(values: dict[str, str], name: str) -> Path | None:
+    text = values[name].strip()
+
+    return Path(text).expanduser() if text else None
 
 
 def _names(values: dict[str, str], name: str) -> tuple[str, ...]:
@@ -160,6 +169,7 @@ def load_settings(env_file: Path | None = None) -> Settings:
         google_key=Path(_text(values, "KAIKU_GOOGLE_KEY")).expanduser(),
         people=Path(_text(values, "KAIKU_PEOPLE")).expanduser(),
         builders=_names(values, "KAIKU_BUILDERS"),
+        build_repos=_optional_path(values, "KAIKU_BUILD_REPOS"),
         gh=os.path.expanduser(_text(values, "KAIKU_GH")),
         github_token=values["KAIKU_GITHUB_TOKEN"].strip(),
     )

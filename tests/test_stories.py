@@ -56,6 +56,7 @@ def test_a_story_holds_what_everybody_said_inside_it(tmp_path: Path) -> None:
             {
                 "number": 1,
                 "started_by": "Ana",
+                "repository": "turva",
                 "at": 0.0,
                 "starts_at": 4.5,
                 "ends_at": 20.0,
@@ -541,3 +542,17 @@ def test_frames_can_be_taken_during_the_call(tmp_path: Path) -> None:
     (folder / STORIES_FILE).rename(folder / "live" / STORIES_FILE)
 
     assert take_frame(folder, tmp_path / "recordings", 1, 2.0) is not None
+
+
+def test_the_repository_is_left_out_of_the_story_only_when_it_is_recognised(
+    tmp_path: Path,
+) -> None:
+    said = "Kaiku start user story build in Turva we begin Kaiku stop user story "
+    said += "Kaiku start user story build in clinic we begin Kaiku stop user story"
+
+    stories = write(tmp_path, words("Ana", said))["stories"]
+
+    assert [(story["repository"], story["lines"][0]["text"]) for story in stories] == [
+        ("turva", "we begin"),
+        (None, "in clinic we begin"),
+    ]

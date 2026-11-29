@@ -117,6 +117,7 @@ def story_entry(story: Story) -> dict[str, Any]:
     return {
         "number": span.number,
         "started_by": span.started_by,
+        "repository": span.repository,
         "at": round(span.at, 2),
         "starts_at": round(span.starts_at, 2),
         "ends_at": round(span.ends_at, 2),

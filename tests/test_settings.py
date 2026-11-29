@@ -160,3 +160,11 @@ def test_the_builders_are_split_at_commas_and_kept_whole(tmp_path: Path) -> None
     env.write_text('KAIKU_BUILDERS=" Ana Lee, Bo ,, "\n', encoding="utf-8")
 
     assert load_settings(env).builders == ("Ana Lee", "Bo")
+
+
+def test_the_build_repositories_file_is_optional(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    assert load_settings(env).build_repos is None
+
+    env.write_text("KAIKU_BUILD_REPOS=~/repos.json\n", encoding="utf-8")
+    assert load_settings(env).build_repos == Path.home() / "repos.json"

@@ -395,3 +395,49 @@ def test_a_live_request_ends_where_a_private_story_starts(tmp_path: Path) -> Non
         pass
 
     assert [line["text"] for line in ready[0]["lines"]] == ["Kaiku issue blue"]
+
+
+def test_a_live_story_leaves_out_the_repository_it_names(tmp_path: Path) -> None:
+    folder = meeting_folder(tmp_path, 4.0)
+    spoken = "Kaiku start user story build in other hello Kaiku stop user story"
+
+    class HearsAStory:
+        def __init__(self) -> None:
+            self.cuts = 0
+
+        def transcribe(
+            self,
+            audio: str,
+            *,
+            beam_size: int,
+            initial_prompt: str,
+            word_timestamps: bool,
+            vad_filter: bool,
+        ) -> tuple[Iterable[WhisperSegment], object]:
+            self.cuts += 1
+            if self.cuts > 1:
+                return iter([]), None
+            heard: list[WhisperWord] = [
+                HeardWord(f" {text}", 0.1 + i * 0.1, 0.15 + i * 0.1)
+                for i, text in enumerate(spoken.split())
+            ]
+            return iter([HeardSegment(heard)]), None
+
+    handed: list[dict[str, Any]] = []
+    env = tmp_path / ".env"
+    env.write_text("KAIKU_BUILDERS=Mark,Ana\n", encoding="utf-8")
+    listener = Listener(
+        folder,
+        load_settings(env),
+        on_story=handed.append,
+        make_model=lambda _: HearsAStory(),
+        say=lambda _: None,
+        spoken={("other",): "other-app"},
+    )
+
+    while listener.listen_once(final=True):
+        pass
+
+    (entry,) = handed
+    assert entry["repository"] == "other-app"
+    assert [line["text"] for line in entry["lines"]] == ["hello"]

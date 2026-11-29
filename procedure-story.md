@@ -23,9 +23,11 @@ they work now and how they would like to work.
 ## What is in the meeting folder
 
 - **`stories.json`** - `stories` has one entry for each story: its
-  `number`, who it was `started_by`, when it began and ended in meeting
-  time, how it `ended`, and the `lines` everybody said inside it. Each
-  line is a sentence or part of one, with the time it began as `at`.
+  `number`, who it was `started_by`, the `repository` it is to be built
+  in, or `null` if the one named was not recognised, when it began and
+  ended in meeting time, how it `ended`, and the `lines` everybody said
+  inside it. Each line is a sentence or part of one, with the time it
+  began as `at`.
   `ignored` lists each start or stop that was heard but did not count,
   and why.
 

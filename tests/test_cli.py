@@ -4,6 +4,7 @@ import json
 import subprocess
 import threading
 from collections.abc import Sequence
+from dataclasses import asdict
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,8 @@ from kaiku.settings import DEFAULTS, Mode, Settings
 from kaiku.sheet import COLUMNS, Sheet
 from kaiku.stories import HEADINGS
 from kaiku.transcribe.whisper import Transcript, Word, save_transcript
+from tests.test_builds import write_record
+from tests.test_private import PEOPLE, made_up_build, put
 from tests.test_sheet import FakeWorksheet
 from tests.test_stories import GOOD, recorded, story_folder
 
@@ -582,3 +585,101 @@ def test_frame_refuses_a_folder_outside_recordings(
 
     assert main(["frame", str(folder), "1", "2.5"]) == 1
     assert "is not a meeting folder" in capsys.readouterr().err
+
+
+def builds_in(folder: Path) -> list[tuple[int, str | None, str]]:
+    found = json.loads((folder / "builds.json").read_text(encoding="utf-8"))["builds"]
+
+    return [(build["story"], build["repository"], build["state"]) for build in found]
+
+
+def test_process_records_where_each_story_is_built_or_why_not(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    said = "Kaiku start user story build in Turva one Kaiku stop user story "
+    said += "Kaiku start user story build in clinic two Kaiku stop user story"
+    story_meeting(tmp_path, monkeypatch, said)
+    monkeypatch.setenv("KAIKU_BUILDERS", "Ana")
+    prompts = write_stories_as_claude(monkeypatch)
+
+    assert main(["process", str(tmp_path)]) == 0
+
+    out = capsys.readouterr().out
+    assert len(prompts) == 1
+    assert builds_in(tmp_path) == [(1, "turva", "accepted"), (2, None, "refused")]
+    assert "User story 1 is to be built in turva." in out
+    assert "2 will not be built: the repository named was not recognised." in out
+    assert (tmp_path / "stories" / "2.md").is_file()
+
+
+def test_process_hears_a_listed_mishearing_and_a_second_run_keeps_the_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repos = tmp_path / "repos.json"
+    entry = {"name": "other-app", "checkout": "/made/up", "heard": ["udder"]}
+    repos.write_text(json.dumps([entry]), encoding="utf-8")
+    monkeypatch.setenv("KAIKU_BUILD_REPOS", str(repos))
+    monkeypatch.setenv("KAIKU_BUILDERS", "Ana")
+    write_stories_as_claude(monkeypatch)
+    story_meeting(tmp_path, monkeypatch, "Kaiku start user story build in udder hi")
+    assert main(["process", str(tmp_path)]) == 0
+    assert builds_in(tmp_path) == [(1, "other-app", "accepted")]
+
+    story_meeting(tmp_path, monkeypatch, "Kaiku start user story build hi")
+    assert main(["process", str(tmp_path)]) == 0
+    assert builds_in(tmp_path) == [(1, "other-app", "accepted")]
+
+
+def test_no_build_is_recorded_for_stories_that_fail_their_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    story_meeting(tmp_path, monkeypatch, "Kaiku start user story build hi")
+    monkeypatch.setenv("KAIKU_BUILDERS", "Ana")
+    write_stories_as_claude(monkeypatch, "# A story")
+
+    assert main(["process", str(tmp_path)]) == 1
+    assert not (tmp_path / "builds.json").exists()
+
+
+def test_a_bad_repositories_file_stops_process_before_the_slow_work(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    story_meeting(tmp_path, monkeypatch, "hi")
+    monkeypatch.setenv("KAIKU_BUILD_REPOS", str(tmp_path / "gone.json"))
+
+    assert main(["process", str(tmp_path)]) == 1
+    captured = capsys.readouterr()
+    assert "gone.json could not be read" in captured.err
+    assert "Transcribed" not in captured.out
+
+
+def test_check_build_gives_the_file_and_line_and_never_the_name(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    record = made_up_build(tmp_path)
+    people = tmp_path / "people.json"
+    people.write_text(json.dumps(PEOPLE), encoding="utf-8")
+    monkeypatch.setenv("KAIKU_PEOPLE", str(people))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    write_record(tmp_path / "state" / "kaiku" / "builds", asdict(record))
+    monkeypatch.chdir("/")
+
+    put(record, "page.txt", "one\n")
+    put(record, "new.txt", "clean\n")
+    assert main(["check-build", record.id]) == 0
+    assert "in 1 changed file. It cannot find what it does not know" in capsys.readouterr().out
+
+    put(record, "new.txt", "clean\nLarkspur\n")
+    assert main(["check-build", record.id]) == 1
+    out = capsys.readouterr().out
+    assert "Found 1 possible private detail in 1 changed file:\n  new.txt:2\n" in out
+    assert "larkspur" not in out.lower()
+
+    assert main(["check-build", "unknown"]) == 1
+    assert "The record of build unknown could not be read." in capsys.readouterr().err
+
+    people.write_text("{", encoding="utf-8")
+    assert main(["check-build", record.id]) == 1
+    assert "not valid JSON" in capsys.readouterr().err

@@ -20,7 +20,15 @@ from pathlib import Path
 from typing import Any
 
 from kaiku.detect.requests import as_lines, window
-from kaiku.detect.trigger import STORY_KINDS, Kind, Trigger, find_triggers, story_spans
+from kaiku.detect.trigger import (
+    DEFAULT_SPOKEN,
+    STORY_KINDS,
+    Kind,
+    SpokenNames,
+    Trigger,
+    find_triggers,
+    story_spans,
+)
 from kaiku.frames import FramesError, extract_frame, frame_path, frame_size
 from kaiku.live.chunks import ChunkError, LiveStream, live_model
 from kaiku.meeting import Meeting, MeetingError, load_meeting
@@ -127,6 +135,7 @@ class Listener:
     on_ready: Callable[[dict[str, Any]], None] = lambda entry: None
     kinds: tuple[Kind, ...] = ("issue",)
     on_story: Callable[[dict[str, Any]], None] = lambda entry: None
+    spoken: SpokenNames = field(default_factory=lambda: DEFAULT_SPOKEN)
     make_model: Callable[[Settings], WhisperModel] = live_model
     say: Callable[[str], None] = print
     streams: dict[str, LiveStream] = field(default_factory=dict)
@@ -213,7 +222,7 @@ class Listener:
         transcripts = [self.streams[p.name].transcript() for p in meeting.participants]
         timeline = build_timeline(meeting, transcripts)
         self.book.update(find_triggers(timeline, self.kinds))
-        marks = find_triggers(timeline, STORY_KINDS)
+        marks = find_triggers(timeline, STORY_KINDS, self.spoken)
 
         heard = {
             p.name: self.streams[p.name].next_start + offset_seconds(meeting, p.started_at)
