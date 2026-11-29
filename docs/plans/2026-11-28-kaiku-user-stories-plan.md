@@ -747,17 +747,17 @@ Lands in mark-house-style.
 
 ## Phase 13: The README
 
-- [ ] Add a "User stories" section to `README.md`: the phrases, that a
+- [x] Add a "User stories" section to `README.md`: the phrases, that a
       story runs to its stop or the end of the session, that it works in
       any meeting, where the stories are written, and that after
       `KAIKU_KEEP_DAYS` the recordings and screenshots are deleted and
       the written stories kept.
-- [ ] Say there plainly that Kaiku records the whole call from when it
+- [x] Say there plainly that Kaiku records the whole call from when it
       joins. So end users must agree to the recording before Kaiku is let
       into the room. Say that stories are kept on this machine and never
       published, and that Claude reads them to write them up and to build
       from them, so do not say they never leave the machine.
-- [ ] Cover builds there too: that every story is built, who may start
+- [x] Cover builds there too: that every story is built, who may start
       one, how to name the repository, the two settings, when a build
       starts, how a worktree is chosen, `kaiku build`, and how to review
       and land the result. Say that the build reads the private story and
