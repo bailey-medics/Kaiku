@@ -11,6 +11,11 @@ default:
     @just --list
 
 
+# Fail if any call is running, since they share one room and one Claude session
+_no-call:
+    @./scripts/dev-call.sh free
+
+
 # Render assets/kaiku.svg to assets/kaiku.png, at 1024 x 1024
 icon:
     @./scripts/render-icon.sh
@@ -62,7 +67,7 @@ timer-remove:
 # Claude runs this when asked to in the kaiku session. In the foreground it
 # would wait on that same session, which the meeting is handed to at the end.
 # Start recording a business meeting in the background, and return at once
-business:
+business: _no-call
     systemd-run --user --unit kaiku-business --collect --working-directory="{{justfile_directory()}}" --setenv=PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" "$HOME/.local/bin/uv" run kaiku join --purpose business
     @echo "Recording the business meeting. 'just business-stop' ends it early; 'journalctl --user -u kaiku-business' shows its progress."
 
@@ -82,3 +87,14 @@ business-stop:
     fi
     touch "${folder}/STOP"
     echo "Asked the business meeting in ${folder} to stop."
+
+
+# Claude runs these two when asked to in the kaiku session, as CLAUDE.md says.
+# Start a dev call in the background; `--live` opens issues during it, `--dry-run` only drafts them
+dev *FLAGS:
+    @./scripts/dev-call.sh start {{FLAGS}}
+
+
+# End the dev call being recorded, as if everyone had left
+dev-stop:
+    @./scripts/dev-call.sh stop

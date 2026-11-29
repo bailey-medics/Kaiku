@@ -67,8 +67,9 @@ jobs:
 
       # The live tests make real WebM files with ffmpeg and read them back
       # with ffprobe, as Kaiku does in a call. The runner image has neither.
-      - name: Install ffmpeg
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      # The bats tests run the recipes with just, and read JSON with jq.
+      - name: Install ffmpeg, just and jq
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg just jq
 
       - name: Set up bats
         uses: bats-core/bats-action@77d6fb60505b4d0d1d73e48bd035b55074bbfb43 # 4.0.0

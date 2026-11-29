@@ -80,6 +80,23 @@ Chrome, records each person and screen share into a new folder under
 timer-install` makes it join at 13:58 UK time every Friday, and `just
 timer-remove` stops that.
 
+To start a dev call from Claude in the `kaiku` session, type one of these:
+
+- **"start dev mode"** - runs `just dev`, and opens issues after the call.
+- **"start dev mode live"** - runs `just dev --live`, and opens them
+  during it.
+- **"start dev mode as a dry run"** - runs `just dev --dry-run`, and only
+  drafts them.
+- **"stop dev mode"** - runs `just dev-stop`, which ends the recording as
+  if everyone had left. If nobody has joined, Kaiku just stops waiting.
+
+The call runs in the background. Then leave the session idle, with nothing
+typed: Kaiku clears its chat before handing over the meeting or, in live
+mode, each request. Don't run `kaiku join` in that session, as it and
+Kaiku would wait for each other. `just dev` and `just business` refuse to
+start while either one, or the Friday timer's call, is running. They do
+not know about a `kaiku join` run by hand.
+
 ## Live mode
 
 In live mode Kaiku listens while the call is recorded, and opens each

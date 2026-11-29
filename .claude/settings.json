@@ -10,6 +10,11 @@
       "Bash(git -C ~/github/turva grep *)",
       "Bash(git -C ~/github/turva show *)",
       "Bash(git -C ~/github/turva ls-tree *)",
+      "Bash(just dev)",
+      "Bash(just dev --live)",
+      "Bash(just dev --dry-run)",
+      "Bash(just dev --live --dry-run)",
+      "Bash(just dev-stop)",
       "Bash(just business)",
       "Bash(just business-stop)"
     ],
