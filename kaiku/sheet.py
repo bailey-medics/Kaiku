@@ -49,9 +49,7 @@ class Worksheet(Protocol):
 
     def append_row(self, values: Sequence[str | int | float]) -> object: ...
 
-    def update_cell(self, row: int, col: int, value: int | float | str) -> object: ...
-
-    def update(self, values: Any, range_name: str | None = None) -> object: ...
+    def update(self, values: Any, range_name: str | None = None, raw: bool = True) -> object: ...
 
     def add_validation(
         self,
@@ -193,9 +191,13 @@ class Sheet:
 
         raise SheetError(f"there is no action with ID {action_id!r}.")
 
+    def _write(self, row: int, column: str, value: str) -> None:
+        """Write one cell as plain text. gspread's update_cell would run a formula."""
+        letter = chr(ord("A") + COLUMNS.index(column))
+        self.worksheet.update([[value]], f"{letter}{row}", raw=True)
+
     def _set(self, action_id: str, column: str, value: str) -> None:
-        row = self._row_of(action_id)
-        self.worksheet.update_cell(row, COLUMNS.index(column) + 1, value)
+        self._write(self._row_of(action_id), column, value)
 
     def tick(self, action_id: str, done_on: str, evidence: str) -> None:
         """Mark an action Done, with the day and the quote that shows it."""
@@ -216,7 +218,7 @@ class Sheet:
         column = COLUMNS.index("Evidence")
         existing = current[column] if column < len(current) else ""
         text = f"{existing}\n{note}" if existing.strip() else note
-        self.worksheet.update_cell(row, column + 1, text)
+        self._write(row, "Evidence", text)
 
 
 def set_up(worksheet: Worksheet) -> list[str]:

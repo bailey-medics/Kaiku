@@ -48,8 +48,12 @@ def write_triggers(
     timeline: list[TimedWord],
     frames: Sequence[Path | None],
     numbers: Sequence[int] | None = None,
+    cuts: Sequence[float] = (),
 ) -> Path:
-    """Write triggers.json, with each window stopping at the next trigger.
+    """Write triggers.json, with each window stopping at the next trigger or cut.
+
+    The cuts are when stories are known to have begun, even those this pass
+    missed, so a story's private words never go into a request before it.
 
     The triggers are numbered 1, 2, 3 in order unless numbers are given, as
     after a live meeting, where they keep the live pass's numbers. A trigger
@@ -60,7 +64,9 @@ def write_triggers(
 
     for i, trigger in enumerate(triggers):
         number = given[i]
-        stop = triggers[i + 1].at if i + 1 < len(triggers) else None
+        ends = [later.at for later in triggers[i + 1 : i + 2]]
+        ends += [at for at in cuts if at > trigger.at]
+        stop = min(ends, default=None)
         lines = as_lines(window(timeline, trigger.at, stop))
         frame = frames[i]
         size = list(frame_size(frame)) if frame is not None else None

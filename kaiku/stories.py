@@ -11,6 +11,10 @@ story-frames/, apart from the story, so they can be deleted before it is.
 A story keeps its number for good, through the call, the final pass and any
 later run, because its build is recorded under it. story-numbers.json
 remembers every number given and the story it belongs to.
+
+live/story-marks.json remembers when each start and stop was heard during
+the call. With the numbers, it keeps a request from running on into a
+private story whose start a later pass mishears.
 """
 
 import json
@@ -31,6 +35,7 @@ from kaiku.transcribe.timeline import TimedWord
 STORIES_FILE = "stories.json"
 STORIES_FOLDER = "stories"
 NUMBERS_FILE = "story-numbers.json"
+MARKS_FILE = "story-marks.json"
 FRAMES_FOLDER = "story-frames"
 
 # A start by the same speaker within this of a known story's is that story.
@@ -184,6 +189,42 @@ def number_stories(folder: Path, stories: Sequence[Story]) -> list[Story]:
         new.replace(path)
 
     return numbered
+
+
+def _marks(folder: Path) -> list[float]:
+    path = folder / "live" / MARKS_FILE
+    if not path.is_file():
+        return []
+
+    return [float(at) for at in json.loads(path.read_text(encoding="utf-8"))]
+
+
+def remember_marks(folder: Path, times: Sequence[float]) -> None:
+    """Remember when each story start and stop was heard live. None is ever forgotten."""
+    known = set(_marks(folder))
+    marks = known | {round(at, 2) for at in times}
+    if marks == known:
+        return
+
+    path = folder / "live" / MARKS_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = path.with_suffix(".new")
+    new.write_text(json.dumps(sorted(marks)), encoding="utf-8")
+    new.replace(path)
+
+
+def story_cuts(folder: Path) -> list[float]:
+    """When any pass or run heard a story begin, or a mark live, found again or not.
+
+    story-numbers.json is used rather than stories.json, because it also
+    remembers a story that a later run replaced with another.
+    """
+    path = folder / NUMBERS_FILE
+    known: list[dict[str, Any]] = []
+    if path.is_file():
+        known = json.loads(path.read_text(encoding="utf-8"))
+
+    return sorted({*_marks(folder), *(float(entry["at"]) for entry in known)})
 
 
 def kept_stories(folder: Path, found: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:

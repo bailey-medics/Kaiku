@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from gspread.utils import ValidationConditionType
+from gspread.utils import ValidationConditionType, a1_to_rowcol
 
 from kaiku.settings import DEFAULTS, load_settings
 from kaiku.sheet import (
@@ -43,17 +43,22 @@ class FakeWorksheet:
         return {}
 
     def update_cell(self, row: int, col: int, value: int | float | str) -> object:
+        raise AssertionError("gspread's update_cell runs formulas, so it must not be used")
+
+    def update(self, values: Any, range_name: str | None = None, raw: bool = True) -> object:
+        assert raw, "only raw values are never run as formulas"
+        assert range_name is not None
+        if range_name.startswith("A1:"):
+            self.rows[:1] = [list(values[0])]
+            return {}
+
+        row, col = a1_to_rowcol(range_name)
         while len(self.rows) < row:
             self.rows.append([])
         cells = self.rows[row - 1]
         while len(cells) < col:
             cells.append("")
-        cells[col - 1] = str(value)
-        return {}
-
-    def update(self, values: Any, range_name: str | None = None) -> object:
-        assert range_name is not None and range_name.startswith("A1:")
-        self.rows[:1] = [list(values[0])]
+        cells[col - 1] = str(values[0][0])
         return {}
 
     def add_validation(
@@ -154,6 +159,14 @@ def test_a_note_is_added_to_the_evidence_without_changing_the_status() -> None:
         "Earlier note\nUnsure: Ana said it was nearly done."
     )
     assert worksheet.rows[1][COLUMNS.index("Status")] == "Open"
+
+
+def test_changed_text_that_looks_like_a_formula_is_saved_as_text() -> None:
+    worksheet = FakeWorksheet([list(COLUMNS), row("1", "Old words")])
+
+    Sheet(worksheet).update_action("1", action="=1+1", owner="Ana", due="=2+2")
+
+    assert worksheet.rows[1][1:4] == ["=1+1", "Ana", "=2+2"]
 
 
 def test_an_id_that_does_not_exist_is_refused() -> None:

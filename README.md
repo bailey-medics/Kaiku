@@ -65,6 +65,10 @@ request is about, and the issue shows that crop. With `--dry-run` the
 issues are written into the folder's `issues/`. Without it, they are
 opened on Turva.
 
+To find the file a request is about, Claude reads Turva with `uv run
+kaiku turva fetch`, `list`, `search` and `show`. They read only its
+`main`, in the checkout in `KAIKU_TURVA_PATH`, and take no git options.
+
 `uv run kaiku clean` deletes meeting folders older than
 `KAIKU_KEEP_DAYS`. In one with written user stories, it keeps
 `stories/` and `meeting.json` and deletes everything else. It also deletes
@@ -72,6 +76,35 @@ each build's record in `~/.local/state/kaiku/builds/` after the same
 number of days, unless its worktree is still reserved.
 
 ## Join the call
+
+### The room's links
+
+Give every guest the same link. It asks for the room's password and
+their name, and shows names on the videos:
+
+```text
+https://vdo.ninja/?room=<room>&label&password&showlabels
+```
+
+- **Don't put the password or anyone's name in the guest link.** Send the
+  password separately. Make it long, using only letters and numbers, up to
+  49 characters. Capitals matter.
+- **Share this link, not one copied after joining**, which may have
+  somebody's name in it.
+- **Everyone needs a different name**, in plain English letters. Anyone in
+  `KAIKU_BUILDERS` must type theirs exactly as it is there. A password
+  does not prove who somebody is.
+
+Kaiku can't type a password, so put it in `KAIKU_ROOM_LINK`, in `.env`:
+
+```text
+https://vdo.ninja/?scene=0&room=<room>&password=<password>
+```
+
+Never commit the real room name or password. After changing the links, do
+a dry run and check the names in its `meeting.json`.
+
+### Start Kaiku
 
 `uv run kaiku join` joins the room in `KAIKU_ROOM_LINK` in headless
 Chrome, records each person and screen share into a new folder under
@@ -120,6 +153,11 @@ opened. The settings, in seconds:
 `KAIKU_LIVE_WHISPER_MODEL`, `base.en` by default, is smaller than the
 after-the-call model so it keeps up. `uv run kaiku speed <meeting
 folder>` times it on a recorded meeting.
+
+While somebody in `KAIKU_BUILDERS` is in the call, a request also waits
+until Kaiku has transcribed them past it, in case they have started a
+private story. If they leave or drop out, requests after that may wait
+until the call ends.
 
 The final pass always runs once everyone has left. The whole meeting is
 transcribed again, each request is matched to its live one, and Claude

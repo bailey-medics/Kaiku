@@ -3,6 +3,7 @@
 import json
 import subprocess
 from collections.abc import Iterable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,7 @@ import pytest
 from kaiku.detect.trigger import STORY_KINDS, Trigger, find_triggers
 from kaiku.live.listener import Listener, LiveTrigger, TriggerBook, is_ready
 from kaiku.settings import DEFAULTS, Settings, load_settings
+from kaiku.stories import story_cuts
 from kaiku.transcribe.timeline import TimedWord
 from kaiku.transcribe.whisper import WhisperSegment, WhisperWord
 
@@ -148,7 +150,8 @@ class FirstCutHearsARequest:
         return iter([HeardSegment(words)]), None
 
 
-def meeting_folder(folder: Path, seconds: float) -> Path:
+def record(path: Path, seconds: float) -> None:
+    """Make a recording of a tone, over any there was, as if the call had gone on."""
     subprocess.run(
         [
             "ffmpeg",
@@ -162,10 +165,14 @@ def meeting_folder(folder: Path, seconds: float) -> Path:
             f"sine=duration={seconds}",
             "-c:a",
             "libopus",
-            str(folder / "ana.webm"),
+            str(path),
         ],
         check=True,
     )
+
+
+def meeting_folder(folder: Path, seconds: float) -> Path:
+    record(folder / "ana.webm", seconds)
     manifest = {
         "date": "2026-12-04",
         "participants": [
@@ -441,3 +448,144 @@ def test_a_live_story_leaves_out_the_repository_it_names(tmp_path: Path) -> None
     (entry,) = handed
     assert entry["repository"] == "other-app"
     assert [line["text"] for line in entry["lines"]] == ["hello"]
+
+
+class HearsScripts:
+    """Hears each person's script, in chunks of 30 seconds with 10 either side."""
+
+    def __init__(self, scripts: dict[str, list[tuple[str, float]]]) -> None:
+        self.scripts = scripts
+        self.cuts = dict.fromkeys(scripts, 0)
+
+    def transcribe(
+        self,
+        audio: str,
+        *,
+        beam_size: int,
+        initial_prompt: str,
+        word_timestamps: bool,
+        vad_filter: bool,
+    ) -> tuple[Iterable[WhisperSegment], object]:
+        who = Path(audio).stem
+        cut_from = max(0, self.cuts[who] * 30 - 10)
+        self.cuts[who] += 1
+        heard: list[WhisperWord] = [
+            HeardWord(f" {text}", at - cut_from, at - cut_from + 0.4)
+            for text, at in self.scripts[who]
+            if at >= cut_from
+        ]
+
+        return iter([HeardSegment(heard)]), None
+
+
+def spread(text: str, start: float) -> list[tuple[str, float]]:
+    """Each word half a second after the last, from a time in its own file."""
+    return [(word, start + i * 0.5) for i, word in enumerate(text.split())]
+
+
+def builder_joins_late(folder: Path, builders: str) -> tuple[Listener, list[dict[str, Any]]]:
+    """Bo talks from 0s. Ana joins at 20s, and starts a story at 111s in the meeting.
+
+    Bo raises an issue at 25s and never stops talking. Both are recorded to
+    130s, so Bo is transcribed to 120s, and Ana only to 110s.
+    """
+    people = [("Bo", "bo.webm", "14:00:00"), ("Ana", "ana.webm", "14:00:20")]
+    manifest = {
+        "date": "2026-12-04",
+        "participants": [
+            {"name": name, "audio": audio, "started_at": f"2026-12-04T{at}Z"}
+            for name, audio, at in people
+        ],
+    }
+    (folder / "meeting.json").write_text(json.dumps(manifest), encoding="utf-8")
+    record(folder / "bo.webm", 130.0)
+    record(folder / "ana.webm", 110.0)
+
+    bo = spread("Kaiku issue make it blue", 25.0)
+    bo += [("more", float(at)) for at in range(28, 113, 2)]
+    bo += [("private", float(at)) for at in range(114, 120)]
+    ana = spread("Kaiku start user story build", 91.0)
+
+    env = folder / ".env"
+    env.write_text(f"KAIKU_BUILDERS={builders}\n", encoding="utf-8")
+    ready: list[dict[str, Any]] = []
+    listener = Listener(
+        folder,
+        load_settings(env),
+        on_ready=ready.append,
+        make_model=lambda _: HearsScripts({"bo": bo, "ana": ana}),
+        say=lambda _: None,
+    )
+
+    return listener, ready
+
+
+def words_in(entry: dict[str, Any]) -> list[str]:
+    return " ".join(line["text"] for line in entry["lines"]).split()
+
+
+def test_a_live_request_waits_for_a_builder_who_may_have_started_a_story(tmp_path: Path) -> None:
+    listener, ready = builder_joins_late(tmp_path, "Ana")
+
+    while listener.listen_once():
+        pass
+    assert (listener.streams["Bo"].next_start, listener.streams["Ana"].next_start) == (120, 90)
+    assert ready == []
+
+    record(tmp_path / "bo.webm", 160.0)
+    record(tmp_path / "ana.webm", 140.0)
+    while listener.listen_once():
+        pass
+
+    (entry,) = ready
+    assert "private" not in words_in(entry)
+    assert words_in(entry)[:5] == ["Kaiku", "issue", "make", "it", "blue"]
+
+
+def test_a_live_request_does_not_wait_for_somebody_who_cannot_start_a_story(
+    tmp_path: Path,
+) -> None:
+    listener, ready = builder_joins_late(tmp_path, "Cy")
+
+    while listener.listen_once():
+        pass
+
+    assert len(ready) == 1
+
+
+def test_a_live_request_never_goes_past_what_a_builder_was_heard_to(tmp_path: Path) -> None:
+    listener, ready = builder_joins_late(tmp_path, "Ana")
+    # A shorter wait: the request is ready before Ana's story is transcribed.
+    listener.settings = replace(listener.settings, live_wait_seconds=70)
+
+    while listener.listen_once():
+        pass
+
+    (entry,) = ready
+    assert "private" not in words_in(entry)
+    assert all(line["at"] < 110 for line in entry["lines"])
+
+
+def test_a_request_held_for_a_builder_who_left_is_ready_when_the_call_ends(
+    tmp_path: Path,
+) -> None:
+    listener, ready = builder_joins_late(tmp_path, "Ana")
+
+    while listener.listen_once():
+        pass
+    assert ready == []
+    while listener.listen_once(final=True):
+        pass
+
+    (entry,) = ready
+    assert "private" not in words_in(entry)
+
+
+def test_story_marks_heard_live_are_remembered_for_the_final_pass(tmp_path: Path) -> None:
+    listener, _ = builder_joins_late(tmp_path, "Ana")
+    assert story_cuts(tmp_path) == []
+
+    while listener.listen_once(final=True):
+        pass
+
+    assert story_cuts(tmp_path) == [111.0]

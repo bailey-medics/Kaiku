@@ -18,7 +18,7 @@ from kaiku.meeting import Meeting
 from kaiku.publish import Runner, publish
 from kaiku.settings import DEFAULTS, Mode, Settings
 from kaiku.sheet import COLUMNS, Sheet
-from kaiku.stories import HEADINGS
+from kaiku.stories import HEADINGS, remember_marks
 from kaiku.transcribe.whisper import Transcript, Word, save_transcript
 from tests.test_build import Scripts
 from tests.test_builds import RECORD, write_record
@@ -556,6 +556,70 @@ def test_a_second_run_keeps_a_story_it_does_not_find_again(
     assert "Kept 1 found earlier, but not this time." in capsys.readouterr().out
     written = json.loads((tmp_path / "stories.json").read_text(encoding="utf-8"))
     assert [(s["number"], s["lines"][0]["text"]) for s in written["stories"]] == [(1, "hi")]
+
+
+ISSUE_THEN_STORY = "Kaiku issue blue Kaiku start user story build secret Kaiku stop user story"
+# The same words, with the start misheard. "secret" is still at 8 seconds.
+START_MISHEARD = "Kaiku issue blue Cake who start user story secret Kaiku stop user story"
+
+
+def issue_lines(folder: Path) -> str:
+    entries = json.loads((folder / "triggers.json").read_text(encoding="utf-8"))
+    (issue,) = [entry for entry in entries if entry["kind"] == "issue"]
+
+    return " ".join(line["text"] for line in issue["lines"])
+
+
+def stand_in_for_claude(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Skip the issue and story handovers, which these tests do not need."""
+    monkeypatch.setattr("kaiku.cli._hand_over_issues", lambda *args, **kwargs: None)
+    monkeypatch.setattr("kaiku.cli._hand_over_stories", lambda *args: None)
+    monkeypatch.setattr("kaiku.cli._start_builds", lambda *args, **kwargs: None)
+
+
+def test_an_issue_never_runs_into_a_story_an_earlier_run_found(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("KAIKU_BUILDERS", "Ana")
+    stand_in_for_claude(monkeypatch)
+    story_meeting(tmp_path, monkeypatch, ISSUE_THEN_STORY)
+    assert main(["process", str(tmp_path), "--dry-run"]) == 0
+    assert issue_lines(tmp_path) == "Kaiku issue blue"
+
+    story_meeting(tmp_path, monkeypatch, START_MISHEARD)
+    for _ in range(2):  # and again, once the misheard run is the one before
+        assert main(["process", str(tmp_path), "--dry-run"]) == 0
+        assert "secret" not in issue_lines(tmp_path)
+
+
+def test_an_issue_never_runs_into_a_story_that_a_later_one_replaced(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("KAIKU_BUILDERS", "Ana")
+    stand_in_for_claude(monkeypatch)
+    again = " Kaiku start user story build more Kaiku stop user story"
+    first = "Kaiku issue blue Kaiku start user story build secret one two" + again
+    story_meeting(tmp_path, monkeypatch, first)
+    assert main(["process", str(tmp_path), "--dry-run"]) == 0
+
+    missed = "Kaiku issue blue Cake who start user story secret one two" + again
+    story_meeting(tmp_path, monkeypatch, missed)
+    for _ in range(2):
+        assert main(["process", str(tmp_path), "--dry-run"]) == 0
+        assert "secret" not in issue_lines(tmp_path)
+
+
+def test_an_issue_never_runs_into_a_story_start_heard_only_live(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("KAIKU_BUILDERS", "Ana")
+    stand_in_for_claude(monkeypatch)
+    story_meeting(tmp_path, monkeypatch, START_MISHEARD)
+    remember_marks(tmp_path, [3.0])
+
+    assert main(["process", str(tmp_path), "--dry-run"]) == 0
+
+    assert issue_lines(tmp_path) == "Kaiku issue blue"
 
 
 def test_frame_says_where_the_picture_is_and_its_size(

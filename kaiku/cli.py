@@ -60,12 +60,14 @@ from kaiku.stories import (
     check_stories,
     number_stories,
     read_stories,
+    story_cuts,
     take_frame,
     tell_stories,
     write_stories,
 )
 from kaiku.transcribe.timeline import TimedWord, build_timeline
 from kaiku.transcribe.whisper import transcribe_meeting
+from kaiku.turva_code import TurvaError, fetch, list_files, search, show
 
 
 def _process(folder: Path, *, fresh: bool, dry_run: bool) -> int:
@@ -120,7 +122,8 @@ def _process(folder: Path, *, fresh: bool, dry_run: bool) -> int:
 
     triggers = [item.trigger for item in numbered]
     numbers = [item.number for item in numbered]
-    path = write_triggers(meeting.folder, triggers, timeline, frames, numbers)
+    cuts = story_cuts(meeting.folder)
+    path = write_triggers(meeting.folder, triggers, timeline, frames, numbers, cuts)
     print(f"Wrote {path.name}.")
 
     frame_of = dict(zip(numbers, frames, strict=True))
@@ -161,6 +164,23 @@ def _find_stories(
     if kept:
         print(f"Kept {kept} found earlier, but not this time.")
     print(f"Wrote {path.name}.")
+
+
+def _turva(action: str, what: str) -> int:
+    """Read Turva's main, in the checkout the settings name."""
+    checkout = load_settings().turva_path
+
+    if action == "fetch":
+        fetch(checkout)
+        print("Fetched Turva.")
+    elif action == "list":
+        print(list_files(checkout), end="")
+    elif action == "search":
+        print(search(checkout, what) or "Nothing was found.\n", end="")
+    else:
+        print(show(checkout, what), end="")
+
+    return 0
 
 
 def _cut_crops(
@@ -569,6 +589,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     check_build.add_argument("id", help="The build's id")
 
+    turva = commands.add_parser("turva", help="Read the code on Turva's main, and change nothing")
+    reading = turva.add_subparsers(dest="action", required=True)
+    reading.add_parser("fetch", help="Bring the checkout's origin/main up to date")
+    reading.add_parser("list", help="List every file")
+    find = reading.add_parser("search", help="Find the lines holding exactly this text")
+    find.add_argument("what", metavar="text")
+    one = reading.add_parser("show", help="Print one file")
+    one.add_argument("what", metavar="path")
+
     commands.add_parser(
         "sheet-check",
         help="Set up an empty business sheet, or check the one in KAIKU_SHEET_ID",
@@ -627,6 +656,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _build(args.folder, args.story)
         if args.command == "check-build":
             return _check_build(args.id)
+        if args.command == "turva":
+            return _turva(args.action, getattr(args, "what", ""))
         if args.command == "sheet-check":
             return _sheet_check()
         if args.command == "gh-check":
@@ -652,6 +683,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         PublishError,
         SettingsError,
         SheetError,
+        TurvaError,
     ) as error:
         print(f"kaiku: {error}", file=sys.stderr)
         return 1

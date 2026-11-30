@@ -13,6 +13,7 @@ when the call ends is left to the final pass.
 """
 
 import json
+import math
 import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -33,7 +34,7 @@ from kaiku.frames import FramesError, extract_frame, frame_path, frame_size
 from kaiku.live.chunks import ChunkError, LiveStream, live_model
 from kaiku.meeting import Meeting, MeetingError, load_meeting
 from kaiku.settings import Settings
-from kaiku.stories import number_stories, tell_stories, write_live_story
+from kaiku.stories import number_stories, remember_marks, tell_stories, write_live_story
 from kaiku.transcribe.timeline import TimedWord, build_timeline, offset_seconds
 from kaiku.transcribe.whisper import WhisperModel
 
@@ -105,6 +106,17 @@ def is_ready(
     last = max(spoken, default=trigger.at)
 
     return heard_until - last >= settings.live_quiet_seconds
+
+
+def needed_until(trigger: LiveTrigger, timeline: Sequence[TimedWord], settings: Settings) -> float:
+    """How far the builders must be transcribed before the request is ready.
+
+    That is as far as its speaker has talked, but never past the longest
+    wait, so somebody who keeps talking does not hold it up for good.
+    """
+    spoken = [w.end for w in timeline if w.speaker == trigger.speaker and w.at >= trigger.at]
+
+    return min(max(spoken, default=trigger.at), trigger.at + settings.live_wait_seconds)
 
 
 def entry_for(
@@ -233,17 +245,26 @@ class Listener:
         if heard:
             self._hand_on_stories(marks, timeline, heard, drained=drained)
 
+        remember_marks(self.folder, [mark.at for mark in marks])
+
+        # Only a builder can start a story. Past where one is transcribed to,
+        # a private story may have begun, so no request uses those words. If
+        # a builder has left, a later request is ready when the call ends.
+        builders = [at for name, at in heard.items() if name in self.settings.builders]
+        known = math.inf if drained else min(builders, default=math.inf)
+
         waiting = [t for t in self.book.triggers if not t.ready]
         for trigger in waiting:
             ready = is_ready(trigger, timeline, heard[trigger.speaker], self.settings)
-            if not (ready or drained):
+            covered = needed_until(trigger, timeline, self.settings) <= known
+            if not ((ready and covered) or drained):
                 continue
 
             # A request also ends where a story starts or stops, so the words
             # of a private story never go into one raised before it.
             times = [t.at for t in self.book.triggers] + [mark.at for mark in marks]
-            later = [at for at in times if at > trigger.at]
-            trigger.entry = entry_for(meeting, trigger, timeline, min(later, default=None))
+            stop = min([known, *(at for at in times if at > trigger.at)])
+            trigger.entry = entry_for(meeting, trigger, timeline, stop)
             trigger.ready = True
             self._write()
             self.say(f"Live: request {trigger.number} from {trigger.speaker} is ready.")
