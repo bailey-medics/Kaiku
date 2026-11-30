@@ -65,21 +65,39 @@ start_call() {
 
 # The running call's folder, or nothing when nobody has joined. meeting.json
 # is first written when somebody joins, so one last written before this
-# service started belongs to an earlier meeting.
+# service started belongs to an earlier meeting. It fails when it cannot
+# tell. Bash turns `set -e` off inside "$(...)", so each step is checked.
 current_folder() {
     local started="$1"
     local manifests
+    local manifest
+    local matched
+    local folder=""
 
     if [ ! -d "${root}/recordings" ]; then
         return 0
     fi
 
     manifests="$(find "${root}/recordings" -mindepth 2 -maxdepth 2 -name meeting.json \
-        -newermt "${started}" -exec grep -l '"purpose": "dev"' {} + | sort | tail -1)"
+        -newermt "${started}" | sort)" || return 1
 
-    if [ -n "${manifests}" ]; then
-        dirname "${manifests}"
+    if [ -z "${manifests}" ]; then
+        return 0
     fi
+
+    while IFS= read -r manifest; do
+        matched=0
+        grep -q '"purpose": "dev"' "${manifest}" || matched=$?
+
+        # 1 is no match. Anything higher means the file could not be read.
+        case "${matched}" in
+            0) folder="$(dirname "${manifest}")" ;;
+            1) ;;
+            *) return 1 ;;
+        esac
+    done <<<"${manifests}"
+
+    echo "${folder}"
 }
 
 stop_call() {
@@ -99,7 +117,10 @@ stop_call() {
         return 1
     fi
 
-    folder="$(current_folder "${started}")"
+    if ! folder="$(current_folder "${started}")"; then
+        echo "Whether anybody had joined could not be read, so the dev call was not stopped." >&2
+        return 1
+    fi
 
     if [ -z "${folder}" ]; then
         systemctl --user stop "${DEV_UNIT}.service"

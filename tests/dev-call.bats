@@ -152,6 +152,44 @@ meeting() {
     [ -z "$(find recordings -name STOP)" ]
 }
 
+@test "stop ends the wait when the only newer meeting is a business one" {
+    echo active >"${UNITS}/kaiku-dev"
+    meeting 2026-12-05-1400 business 2026-12-05
+
+    run "${script}" stop
+
+    [ "${status}" -eq 0 ]
+    [[ "${output}" == *"Nobody had joined"* ]]
+    [ "$(cat "${RAN}")" = "stopped kaiku-dev" ]
+    [ -z "$(find recordings -name STOP)" ]
+}
+
+@test "stop leaves the call alone when the recordings cannot be searched" {
+    echo active >"${UNITS}/kaiku-dev"
+    meeting 2026-12-04-1400 dev 2026-12-04
+    printf '#!/usr/bin/env bash\nexit 1\n' >"${bin}/find"
+    chmod +x "${bin}/find"
+
+    run "${script}" stop
+
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == *"was not stopped"* ]]
+    [ ! -s "${RAN}" ]
+}
+
+@test "stop leaves the call alone when a newer meeting cannot be read" {
+    echo active >"${UNITS}/kaiku-dev"
+    meeting 2026-12-04-1400 dev 2026-12-04
+    printf '#!/usr/bin/env bash\nexit 2\n' >"${bin}/grep"
+    chmod +x "${bin}/grep"
+
+    run "${script}" stop
+
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == *"was not stopped"* ]]
+    [ ! -s "${RAN}" ]
+}
+
 @test "stop works before there is a recordings folder" {
     echo active >"${UNITS}/kaiku-dev"
 
